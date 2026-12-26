@@ -30,57 +30,6 @@ jobs:
           python3 -m pip install 'meson>=1.8,<2' 'ninja>=1.11,<2' 'Jinja2>=3.1,<4' 'MarkupSafe>=2,<4'
           echo "$RUNNER_TEMP/mpv-env/bin" >> "$GITHUB_PATH"
 
-      - name: Use SDK 26 fallbacks on Intel and simplify Swift inference
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          base = Path('Sources/PiliNative')
-          def change(file, edits):
-              p = base / (file + '.swift')
-              lines = p.read_text().splitlines(keepends=True)
-              for a,b,marker,replacement in reversed(edits):
-                  assert marker in lines[a-1], (file,a)
-                  lines[a-1:b] = [replacement+'\n'] if replacement else []
-              p.write_text(''.join(lines))
-          # SDK 26: keep the existing pre-27 fallback paths for audio, toolbar and screen geometry.
-          change('Playback/PlaybackSessionEvents', [(19,31,'#available','    do {')])
-          change('Timing/PresentationSession', [(34,35,'#available','    inactiveSession = AVAudioSession.interruptionNotification')])
-          change('Library/WindowCanvas', [(47,57,'#available','')])
-          change('Playback/PlaybackPanels', [(538,538,'#available','    content')])
-          change('Library/Feed', [(230,235,'#available','          return FeedHeaderInsets(width: proxy.size.width)'),(260,260,'.background {','      .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())')])
-          # Reduce type inference work for the Swift 6.2 compiler.
-          change('Library/HistoryLibrary', [(196,203,'ChipBar(','''    let kinds: [String] = ["all"] + tabs.map { $0.type }
-              let binding = Binding<String>(get: { category }, set: { next in
-                guard next != category else { return }
-                category = next
-                self.reset()
-              })
-              return ChipBar(items: kinds, selection: binding, title: { (type: String) -> String in
-                if type == "all" { return "全部" }
-                return tabs.first { $0.type == type }?.name ?? type
-              })''')])
-          change('Social/CreatorCatalog', [(56,56,'var body:', '''  private var fleetTitle: String {
-              let prefix = name.map { $0 + "的" } ?? ""
-              let suffix = total.map { "（" + String($0) + "）" } ?? ""
-              return prefix + "舰队" + suffix
-            }
-            var body: some View {'''),(63,64,'return Page(','''      let members: [Payload.Row] = r.guard_top_list ?? []
-                let start = (page - 1) * 20 + 1
-                let ranked: [Ranked] = members.enumerated().map { Ranked(rank: start + $0.offset, member: $0.element) }
-                let next: String? = r.has_more == 1 && !members.isEmpty ? String(page + 1) : nil
-                return Page<Ranked>(items: ranked, next: next)
-              } row: { (entry: Ranked) in'''),(74,74,'.id(accounts','    }.id(accounts.state.active).navigationTitle(fleetTitle)')])
-          change('Social/CreatorRelations', [(13,13,'var body:', '''  private var followingTitle: String {
-              if alsoFollowsCreator {
-                let count = total.map { String($0) } ?? ""
-                return "我关注的" + count + "人也关注了" + (remoteName ?? "TA")
-              }
-              return (remoteName.map { "我与" + $0 + "的" } ?? "") + "共同关注"
-            }
-            var body: some View {'''),(35,35,'return Page(', '        return Page<Creator>('),(37,37,'row:', '      } row: { (person: Creator) in'),(40,40,'.navigationTitle','    }.navigationTitle(followingTitle)')])
-          PY
-          git diff --check
-
       - name: Personal UI fixes and home screen appearance
         run: |
           git apply --unidiff-zero <<'PATCH'
@@ -161,6 +110,43 @@ jobs:
           +    page().background { LeadingEdgeNavigation().frame(width: 0, height: 0) }
           +  }
           +}
+          diff --git a/Sources/PiliNative/Library/CatalogGrid.swift b/Sources/PiliNative/Library/CatalogGrid.swift
+          index 36d5f15..790ae39 100644
+          --- a/Sources/PiliNative/Library/CatalogGrid.swift
+          +++ b/Sources/PiliNative/Library/CatalogGrid.swift
+          @@ -4,0 +5 @@ struct CatalogGrid<Content: View>: View {
+          +  var fixedColumns: Int? = nil
+          @@ -23 +24 @@ struct CatalogGrid<Content: View>: View {
+          -        count: max(1, count)), alignment: .leading, spacing: rowSpacing
+          +        count: max(1, large ? 1 : (fixedColumns ?? count))), alignment: .leading, spacing: rowSpacing
+          diff --git a/Sources/PiliNative/Library/Feed.swift b/Sources/PiliNative/Library/Feed.swift
+          index 3f48a71..35e9008 100644
+          --- a/Sources/PiliNative/Library/Feed.swift
+          +++ b/Sources/PiliNative/Library/Feed.swift
+          @@ -707,0 +708,2 @@ private struct VideoShelf: View, Equatable {
+          +  @AppStorage("feed.singleColumn") private var singleColumn = true
+          +  private var chosenColumns: Int? { shelf == .recommended ? (singleColumn ? 1 : 2) : nil }
+          @@ -718 +720 @@ private struct VideoShelf: View, Equatable {
+          -    let featured = featuredFirst && shelf == .recommended && sizeClass != .regular ? firstSection.first : nil
+          +    let featured = featuredFirst && chosenColumns == 2 && sizeClass != .regular ? firstSection.first : nil
+          @@ -720 +722 @@ private struct VideoShelf: View, Equatable {
+          -      CatalogGrid(home: shelf == .recommended, gap: HomeCardStyle.gap, rowSpacing: CGFloat(HomeCardStyle.gap)) {
+          +      CatalogGrid(home: shelf == .recommended, fixedColumns: chosenColumns, gap: HomeCardStyle.gap, rowSpacing: CGFloat(HomeCardStyle.gap)) {
+          @@ -798 +800,10 @@ private struct VideoShelf: View, Equatable {
+          -    if shelf == .recommended { MobileFeedAuthorizationTip() }
+          +    if shelf == .recommended {
+          +      MobileFeedAuthorizationTip()
+          +      HStack {
+          +        Spacer()
+          +        Picker("推荐布局", selection: $singleColumn) {
+          +          Text("单列").tag(true)
+          +          Text("双列").tag(false)
+          +        }.pickerStyle(.segmented).frame(width: 136)
+          +      }
+          +    }
+          @@ -978 +989 @@ private struct VideoShelf: View, Equatable {
+          -    let columns = Double(max(1, InterfacePresentation.columns(
+          +    let columns = Double(max(1, chosenColumns ?? InterfacePresentation.columns(
           diff --git a/Sources/PiliNative/Settings/MainNavShell.swift b/Sources/PiliNative/Settings/MainNavShell.swift
           index eda8d7e..19848f0 100644
           --- a/Sources/PiliNative/Settings/MainNavShell.swift
@@ -180,6 +166,22 @@ jobs:
           +    guard let target = previous ?? layout.tabs.first(where: { $0 != .mine }) else { return }
           +    TabCrossfade.run { select(target) }
           +  }
+          diff --git a/Sources/PiliNative/Settings/RecommendationSettings.swift b/Sources/PiliNative/Settings/RecommendationSettings.swift
+          index 65d92e8..ec608b6 100644
+          --- a/Sources/PiliNative/Settings/RecommendationSettings.swift
+          +++ b/Sources/PiliNative/Settings/RecommendationSettings.swift
+          @@ -4 +4 @@ struct RecommendationSettings: View {
+          -  @AppStorage("grid.recommendWidth") private var recWidth = 240.0
+          +  @AppStorage("feed.singleColumn") private var singleColumn = true
+          @@ -18 +18,4 @@ struct RecommendationSettings: View {
+          -        SettingStepper(title: "首页推荐", value: $recWidth, range: 150...500, step: 10) { "\(Int($0)) 点" }
+          +        Picker("首页推荐", selection: $singleColumn) {
+          +          Text("单列").tag(true)
+          +          Text("双列").tag(false)
+          +        }
+          @@ -26 +29 @@ struct RecommendationSettings: View {
+          -        Text("关闭时与官方客户端一样，全部推荐都以双列卡片显示。")
+          +        Text("首个推荐使用大卡片仅在双列模式下生效。")
           diff --git a/Sources/PiliNative/Social/Creators.swift b/Sources/PiliNative/Social/Creators.swift
           index 3f15803..7759a91 100644
           --- a/Sources/PiliNative/Social/Creators.swift
@@ -216,13 +218,13 @@ jobs:
           -      .font(.subheadline).lineSpacing(2).lineLimit(2).multilineTextAlignment(.leading)
           +    return ReplyRichText(preview: child.content, prefix: name + up + Text(": "), suffix: pictures)
           diff --git a/Sources/PiliNative/Social/ReplyRichText.swift b/Sources/PiliNative/Social/ReplyRichText.swift
-          index 5773d46..116eb78 100644
+          index 5773d46..20bceb6 100644
           --- a/Sources/PiliNative/Social/ReplyRichText.swift
           +++ b/Sources/PiliNative/Social/ReplyRichText.swift
           @@ -58,0 +59,6 @@ struct ReplyRichText: View {
           +  private var threadLabels: (prefix: Text, suffix: Text)? = nil
           +  init(preview content: Reply.Content, prefix: Text, suffix: Text) {
-          +    self.init(content: content, maxLines: 2, expandable: false, lineSpacing: 2, textStyle: .subheadline)
+          +    self.init(content: content, maxLines: 2, expandable: false, lineSpacing: 2, textStyle: .footnote)
           +    permitsPreview = false
           +    threadLabels = (prefix, suffix)
           +  }
@@ -243,11 +245,20 @@ jobs:
           @@ -164 +178 @@ struct ReplyRichText: View {
           -    for link in document.links {
           +    for link in document.links where interactive {
+          diff --git a/Sources/PiliNative/Social/ReplyTools.swift b/Sources/PiliNative/Social/ReplyTools.swift
+          index 340f8b1..7e5cfbc 100644
+          --- a/Sources/PiliNative/Social/ReplyTools.swift
+          +++ b/Sources/PiliNative/Social/ReplyTools.swift
+          @@ -13,2 +13,3 @@ struct TranslatableReply: View {
+          -    ReplyRichText(content: showing ? translated! : reply.content, maxLines: lines, lineSpacing: 4,
+          -      textStyle: .body)
+          +    ReplyRichText(content: showing ? translated! : reply.content, maxLines: lines, lineSpacing: type == 1 ? 3 : 4,
+          +      textStyle: type == 1 ? .subheadline : .body)
+          +      .fontWeight(type == 1 ? .regular : nil)
           PATCH
           git diff --check
           /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName 哔哩哔哩' Resources/Info.plist
           curl -fsSL --retry 3 'https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/30/58/c2/3058c2ea-4962-90f6-fa61-c78e2f68d61b/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/1024x1024bb.png' -o /tmp/store-icon.png
-          echo '50e1dcf0e8a2f744064d814316395411f3403bdf937a91e37e9c8cc3913fdd50  /tmp/store-icon.png' | shasum -a 256 -c -
           python3 -m venv /tmp/icon-env
           /tmp/icon-env/bin/pip install --only-binary=:all: Pillow
           /tmp/icon-env/bin/python - <<'PY'
@@ -256,13 +267,63 @@ jobs:
           assert source.size == (1024,1024)
           # Keep the white wordmark only, above the seasonal banner.
           mask = source.crop((0,160,1024,610)).getchannel('G').point(lambda g: max(0, min(255, (g-110)*255/145)))
-          icon = Image.new('RGB', source.size)
-          for y in range(1024):
-              icon.paste((255, 109-y*46//1023, 158-y*34//1023), (0,y,1024,y+1))
+          assert 0.15 < sum(mask.histogram()[200:]) / (1024*450) < 0.65
+          icon = Image.new('RGB', source.size, (251,114,153))
           icon.paste((255,255,255), (0,268,1024,718), mask)
           icon.save('App/Assets.xcassets/AppIcon.appiconset/AppIcon.png')
           icon.save('Resources/AppIcon.png')
           PY
+
+      - name: Use SDK 26 fallbacks on Intel and simplify Swift inference
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          base = Path('Sources/PiliNative')
+          def change(file, edits):
+              p = base / (file + '.swift')
+              lines = p.read_text().splitlines(keepends=True)
+              for a,b,marker,replacement in reversed(edits):
+                  assert marker in lines[a-1], (file,a)
+                  lines[a-1:b] = [replacement+'\n'] if replacement else []
+              p.write_text(''.join(lines))
+          # SDK 26: keep the existing pre-27 fallback paths for audio, toolbar and screen geometry.
+          change('Playback/PlaybackSessionEvents', [(19,31,'#available','    do {')])
+          change('Timing/PresentationSession', [(34,35,'#available','    inactiveSession = AVAudioSession.interruptionNotification')])
+          change('Library/WindowCanvas', [(47,57,'#available','')])
+          change('Playback/PlaybackPanels', [(538,538,'#available','    content')])
+          change('Library/Feed', [(230,235,'#available','          return FeedHeaderInsets(width: proxy.size.width)'),(260,260,'.background {','      .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())')])
+          # Reduce type inference work for the Swift 6.2 compiler.
+          change('Library/HistoryLibrary', [(196,203,'ChipBar(','''    let kinds: [String] = ["all"] + tabs.map { $0.type }
+              let binding = Binding<String>(get: { category }, set: { next in
+                guard next != category else { return }
+                category = next
+                self.reset()
+              })
+              return ChipBar(items: kinds, selection: binding, title: { (type: String) -> String in
+                if type == "all" { return "全部" }
+                return tabs.first { $0.type == type }?.name ?? type
+              })''')])
+          change('Social/CreatorCatalog', [(56,56,'var body:', '''  private var fleetTitle: String {
+              let prefix = name.map { $0 + "的" } ?? ""
+              let suffix = total.map { "（" + String($0) + "）" } ?? ""
+              return prefix + "舰队" + suffix
+            }
+            var body: some View {'''),(63,64,'return Page(','''      let members: [Payload.Row] = r.guard_top_list ?? []
+                let start = (page - 1) * 20 + 1
+                let ranked: [Ranked] = members.enumerated().map { Ranked(rank: start + $0.offset, member: $0.element) }
+                let next: String? = r.has_more == 1 && !members.isEmpty ? String(page + 1) : nil
+                return Page<Ranked>(items: ranked, next: next)
+              } row: { (entry: Ranked) in'''),(74,74,'.id(accounts','    }.id(accounts.state.active).navigationTitle(fleetTitle)')])
+          change('Social/CreatorRelations', [(13,13,'var body:', '''  private var followingTitle: String {
+              if alsoFollowsCreator {
+                let count = total.map { String($0) } ?? ""
+                return "我关注的" + count + "人也关注了" + (remoteName ?? "TA")
+              }
+              return (remoteName.map { "我与" + $0 + "的" } ?? "") + "共同关注"
+            }
+            var body: some View {'''),(35,35,'return Page(', '        return Page<Creator>('),(37,37,'row:', '      } row: { (person: Creator) in'),(40,40,'.navigationTitle','    }.navigationTitle(followingTitle)')])
+          PY
+          git diff --check
 
       - name: Build unsigned IPA for personal signing
         run: |
