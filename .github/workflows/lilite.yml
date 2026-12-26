@@ -81,6 +81,189 @@ jobs:
           PY
           git diff --check
 
+      - name: Personal UI fixes and home screen appearance
+        run: |
+          git apply --unidiff-zero <<'PATCH'
+          diff --git a/Sources/PiliNative/Account/ProfileView.swift b/Sources/PiliNative/Account/ProfileView.swift
+          index b369f2e..19222e5 100644
+          --- a/Sources/PiliNative/Account/ProfileView.swift
+          +++ b/Sources/PiliNative/Account/ProfileView.swift
+          @@ -31 +31 @@ struct ProfileView: View {
+          -            NavigationLink { DeferredPage { HistorySettings(uid: uid).id(uid) } } label: {
+          +            NavigationLink { ProfilePage { HistorySettings(uid: uid).id(uid) } } label: {
+          @@ -38 +38 @@ struct ProfileView: View {
+          -          NavigationLink { DeferredPage { SettingsView() } } label: {
+          +          NavigationLink { ProfilePage { SettingsView() } } label: {
+          @@ -44,0 +45 @@ struct ProfileView: View {
+          +      .modifier(MineBackGesture())
+          @@ -53,0 +55 @@ struct ProfileView: View {
+          +        ProfilePage {
+          @@ -66,0 +69 @@ struct ProfileView: View {
+          +        }
+          @@ -128 +131 @@ struct ProfileView: View {
+          -      NavigationLink { DeferredPage { ListenView() } } label: {
+          +      NavigationLink { ProfilePage { ListenView() } } label: {
+          @@ -133 +136 @@ struct ProfileView: View {
+          -          NavigationLink { DeferredPage { Subscriptions(uid: active) } } label: {
+          +          NavigationLink { ProfilePage { Subscriptions(uid: active) } } label: {
+          @@ -139 +142 @@ struct ProfileView: View {
+          -          NavigationLink { DeferredPage { Inbox() } } label: {
+          +          NavigationLink { ProfilePage { Inbox() } } label: {
+          @@ -155 +158 @@ struct ProfileView: View {
+          -        NavigationLink { ProfileEditor(uid: active) { Task { await refresh() } } } label: {
+          +        NavigationLink { ProfilePage { ProfileEditor(uid: active) { Task { await refresh() } } } } label: {
+          @@ -158 +161 @@ struct ProfileView: View {
+          -        NavigationLink { DeferredPage { LoginDevices(uid: active) } } label: {
+          +        NavigationLink { ProfilePage { LoginDevices(uid: active) } } label: {
+          @@ -161 +164 @@ struct ProfileView: View {
+          -        NavigationLink { DeferredPage { MobileAuthorization(uid: active) } } label: {
+          +        NavigationLink { ProfilePage { MobileAuthorization(uid: active) } } label: {
+          @@ -164 +167 @@ struct ProfileView: View {
+          -        NavigationLink { DeferredPage { SpacePrivacy(uid: active) } } label: {
+          +        NavigationLink { ProfilePage { SpacePrivacy(uid: active) } } label: {
+          @@ -169 +172 @@ struct ProfileView: View {
+          -          NavigationLink { DeferredPage { AccountLogs(kind: k, uid: active) } } label: {
+          +          NavigationLink { ProfilePage { AccountLogs(kind: k, uid: active) } } label: {
+          @@ -179 +182 @@ struct ProfileView: View {
+          -        NavigationLink { DeferredPage { BlacklistView(uid: "") } } label: {
+          +        NavigationLink { ProfilePage { BlacklistView(uid: "") } } label: {
+          @@ -193 +196 @@ struct ProfileView: View {
+          -        NavigationLink { DeferredPage { AccountRolesPanel() } } label: {
+          +        NavigationLink { ProfilePage { AccountRolesPanel() } } label: {
+          @@ -213 +216 @@ struct ProfileView: View {
+          -        NavigationLink { DeferredPage { QRLoginView() } } label: { SettingsRowLabel(title: "添加账号", symbol: "plus", color: .blue) }
+          +        NavigationLink { ProfilePage { QRLoginView() } } label: { SettingsRowLabel(title: "添加账号", symbol: "plus", color: .blue) }
+          @@ -300,0 +304,27 @@ struct FolderList: View {
+          +
+          +private struct LeaveMineKey: EnvironmentKey {
+          +  static let defaultValue: (@MainActor () -> Void)? = nil
+          +}
+          +extension EnvironmentValues {
+          +  var leaveMine: (@MainActor () -> Void)? {
+          +    get { self[LeaveMineKey.self] }
+          +    set { self[LeaveMineKey.self] = newValue }
+          +  }
+          +}
+          +private struct MineBackGesture: ViewModifier {
+          +  @Environment(\.leaveMine) private var leave
+          +  @Environment(\.dismiss) private var dismiss
+          +  func body(content: Content) -> some View {
+          +    content.simultaneousGesture(DragGesture(minimumDistance: 15, coordinateSpace: .local).onEnded { drag in
+          +      let delta = drag.translation
+          +      guard drag.startLocation.x <= 32, delta.width > 42, delta.width > abs(delta.height) * 1.5 else { return }
+          +      if let leave { leave() } else { dismiss() }
+          +    })
+          +  }
+          +}
+          +private struct ProfilePage<Page: View>: View {
+          +  @ViewBuilder let page: () -> Page
+          +  var body: some View {
+          +    page().background { LeadingEdgeNavigation().frame(width: 0, height: 0) }
+          +  }
+          +}
+          diff --git a/Sources/PiliNative/Settings/MainNavShell.swift b/Sources/PiliNative/Settings/MainNavShell.swift
+          index eda8d7e..19848f0 100644
+          --- a/Sources/PiliNative/Settings/MainNavShell.swift
+          +++ b/Sources/PiliNative/Settings/MainNavShell.swift
+          @@ -233,0 +234 @@ struct MainNavShell: View {
+          +  @State private var beforeMine: MainTab?
+          @@ -246 +247,2 @@ struct MainNavShell: View {
+          -    .onChange(of: active, initial: true) { _, value in
+          +    .onChange(of: active, initial: true) { previous, value in
+          +      if value == .mine && previous != .mine { beforeMine = previous }
+          @@ -320,0 +323 @@ struct MainNavShell: View {
+          +      .environment(\.leaveMine, tab == .mine ? { leaveProfile() } : nil)
+          @@ -327,0 +331,6 @@ struct MainNavShell: View {
+          +  private func leaveProfile() {
+          +    guard active == .mine, chrome.visible[.mine] == true else { return }
+          +    let previous = beforeMine.flatMap { layout.tabs.contains($0) ? $0 : nil }
+          +    guard let target = previous ?? layout.tabs.first(where: { $0 != .mine }) else { return }
+          +    TabCrossfade.run { select(target) }
+          +  }
+          diff --git a/Sources/PiliNative/Social/Creators.swift b/Sources/PiliNative/Social/Creators.swift
+          index 3f15803..7759a91 100644
+          --- a/Sources/PiliNative/Social/Creators.swift
+          +++ b/Sources/PiliNative/Social/Creators.swift
+          @@ -102,0 +103 @@ struct RelationsList: View {
+          +  @State private var selectedCreator: Creator?
+          @@ -114 +115,3 @@ struct RelationsList: View {
+          -        CreatorLink(person: person)
+          +        Button { selectedCreator = person } label: {
+          +          CreatorRowLabel(person: person)
+          +        }.buttonStyle(.plain).piliTapFeedback()
+          @@ -126,0 +130,5 @@ struct RelationsList: View {
+          +    .navigationDestination(isPresented: Binding(
+          +      get: { selectedCreator != nil }, set: { if !$0 { selectedCreator = nil } }
+          +    )) {
+          +      if let person = selectedCreator { CreatorSpace(mid: person.mid, name: person.uname ?? "用户空间") }
+          +    }
+          @@ -177,0 +186,7 @@ struct CreatorLink: View {
+          +      CreatorRowLabel(person: person)
+          +    }.piliTapFeedback()
+          +  }
+          +}
+          +private struct CreatorRowLabel: View {
+          +  let person: Creator
+          +  var body: some View {
+          @@ -193 +207,0 @@ struct CreatorLink: View {
+          -    }.piliTapFeedback()
+          diff --git a/Sources/PiliNative/Social/Discussion.swift b/Sources/PiliNative/Social/Discussion.swift
+          index 509c2ad..c543f99 100644
+          --- a/Sources/PiliNative/Social/Discussion.swift
+          +++ b/Sources/PiliNative/Social/Discussion.swift
+          @@ -1101,2 +1101 @@ struct Discussion: View {
+          -    return (name + up + Text(": ") + Text(child.content.message).foregroundStyle(.primary.opacity(0.85)) + pictures)
+          -      .font(.subheadline).lineSpacing(2).lineLimit(2).multilineTextAlignment(.leading)
+          +    return ReplyRichText(preview: child.content, prefix: name + up + Text(": "), suffix: pictures)
+          diff --git a/Sources/PiliNative/Social/ReplyRichText.swift b/Sources/PiliNative/Social/ReplyRichText.swift
+          index 5773d46..116eb78 100644
+          --- a/Sources/PiliNative/Social/ReplyRichText.swift
+          +++ b/Sources/PiliNative/Social/ReplyRichText.swift
+          @@ -58,0 +59,6 @@ struct ReplyRichText: View {
+          +  private var threadLabels: (prefix: Text, suffix: Text)? = nil
+          +  init(preview content: Reply.Content, prefix: Text, suffix: Text) {
+          +    self.init(content: content, maxLines: 2, expandable: false, lineSpacing: 2, textStyle: .subheadline)
+          +    permitsPreview = false
+          +    threadLabels = (prefix, suffix)
+          +  }
+          @@ -75 +81,9 @@ struct ReplyRichText: View {
+          -    if document.links.isEmpty && document.images.isEmpty && document.styles.isEmpty {
+          +    if let labels = threadLabels {
+          +      // Keep the whole preview a single button, including links and inline emotes.
+          +      let message = Self.text(document, images: images, textStyle: textStyle, interactive: false)
+          +        .foregroundStyle(.primary.opacity(0.85))
+          +      plain(labels.prefix + message + labels.suffix, collapsed: true)
+          +        .multilineTextAlignment(.leading)
+          +        .allowsHitTesting(false)
+          +        .task(id: document.assets) { await loadImages(document.assets) }
+          +    } else if document.links.isEmpty && document.images.isEmpty && document.styles.isEmpty {
+          @@ -151 +165 @@ struct ReplyRichText: View {
+          -  private static func text(_ document: InlineDocument, images: [URL: UIImage], textStyle: UIFont.TextStyle) -> Text {
+          +  private static func text(_ document: InlineDocument, images: [URL: UIImage], textStyle: UIFont.TextStyle, interactive: Bool = true) -> Text {
+          @@ -164 +178 @@ struct ReplyRichText: View {
+          -    for link in document.links {
+          +    for link in document.links where interactive {
+          PATCH
+          git diff --check
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName 哔哩哔哩' Resources/Info.plist
+          curl -fsSL --retry 3 'https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/30/58/c2/3058c2ea-4962-90f6-fa61-c78e2f68d61b/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/1024x1024bb.png' -o /tmp/store-icon.png
+          echo '50e1dcf0e8a2f744064d814316395411f3403bdf937a91e37e9c8cc3913fdd50  /tmp/store-icon.png' | shasum -a 256 -c -
+          python3 -m venv /tmp/icon-env
+          /tmp/icon-env/bin/pip install --only-binary=:all: Pillow
+          /tmp/icon-env/bin/python - <<'PY'
+          from PIL import Image
+          source = Image.open('/tmp/store-icon.png').convert('RGB')
+          assert source.size == (1024,1024)
+          # Keep the white wordmark only, above the seasonal banner.
+          mask = source.crop((0,160,1024,610)).getchannel('G').point(lambda g: max(0, min(255, (g-110)*255/145)))
+          icon = Image.new('RGB', source.size)
+          for y in range(1024):
+              icon.paste((255, 109-y*46//1023, 158-y*34//1023), (0,y,1024,y+1))
+          icon.paste((255,255,255), (0,268,1024,718), mask)
+          icon.save('App/Assets.xcassets/AppIcon.appiconset/AppIcon.png')
+          icon.save('Resources/AppIcon.png')
+          PY
+
       - name: Build unsigned IPA for personal signing
         run: |
           set -euo pipefail
