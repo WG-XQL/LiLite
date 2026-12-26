@@ -1,0 +1,51 @@
+name: Build LiLite IPA
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check Xcode and install build tools
+        run: |
+          set -eu
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          test -f Resources/GoogleService-Info.plist
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          command -v meson || brew install meson
+          command -v ninja || brew install ninja
+          command -v pkg-config || brew install pkgconf
+          python3 -m venv "$RUNNER_TEMP/mpv-env"
+          source "$RUNNER_TEMP/mpv-env/bin/activate"
+          python3 -m pip install 'Jinja2>=3.1,<4' 'MarkupSafe>=2,<4'
+          echo "$RUNNER_TEMP/mpv-env/bin" >> "$GITHUB_PATH"
+
+      - name: Build unsigned IPA for personal signing
+        run: |
+          set -euo pipefail
+          bash build.sh --release-personal
+          ipa=dist/PiliNative-personal-unsigned.ipa
+          test -s "$ipa"
+          unzip -tq "$ipa"
+          shasum -a 256 "$ipa" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save IPA for seven days
+        uses: actions/upload-artifact@v6
+        with:
+          name: LiLite-unsigned
+          path: dist/PiliNative-personal-unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
