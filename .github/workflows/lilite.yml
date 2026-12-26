@@ -30,6 +30,57 @@ jobs:
           python3 -m pip install 'meson>=1.8,<2' 'ninja>=1.11,<2' 'Jinja2>=3.1,<4' 'MarkupSafe>=2,<4'
           echo "$RUNNER_TEMP/mpv-env/bin" >> "$GITHUB_PATH"
 
+      - name: Use SDK 26 fallbacks on Intel and simplify Swift inference
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          base = Path('Sources/PiliNative')
+          def change(file, edits):
+              p = base / (file + '.swift')
+              lines = p.read_text().splitlines(keepends=True)
+              for a,b,marker,replacement in reversed(edits):
+                  assert marker in lines[a-1], (file,a)
+                  lines[a-1:b] = [replacement+'\n'] if replacement else []
+              p.write_text(''.join(lines))
+          # SDK 26: keep the existing pre-27 fallback paths for audio, toolbar and screen geometry.
+          change('Playback/PlaybackSessionEvents', [(19,31,'#available','    do {')])
+          change('Timing/PresentationSession', [(34,35,'#available','    inactiveSession = AVAudioSession.interruptionNotification')])
+          change('Library/WindowCanvas', [(47,57,'#available','')])
+          change('Playback/PlaybackPanels', [(538,538,'#available','    content')])
+          change('Library/Feed', [(230,235,'#available','          return FeedHeaderInsets(width: proxy.size.width)'),(260,260,'.background {','      .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())')])
+          # Reduce type inference work for the Swift 6.2 compiler.
+          change('Library/HistoryLibrary', [(196,203,'ChipBar(','''    let kinds: [String] = ["all"] + tabs.map { $0.type }
+              let binding = Binding<String>(get: { category }, set: { next in
+                guard next != category else { return }
+                category = next
+                self.reset()
+              })
+              return ChipBar(items: kinds, selection: binding, title: { (type: String) -> String in
+                if type == "all" { return "全部" }
+                return tabs.first { $0.type == type }?.name ?? type
+              })''')])
+          change('Social/CreatorCatalog', [(56,56,'var body:', '''  private var fleetTitle: String {
+              let prefix = name.map { $0 + "的" } ?? ""
+              let suffix = total.map { "（" + String($0) + "）" } ?? ""
+              return prefix + "舰队" + suffix
+            }
+            var body: some View {'''),(63,64,'return Page(','''      let members: [Payload.Row] = r.guard_top_list ?? []
+                let start = (page - 1) * 20 + 1
+                let ranked: [Ranked] = members.enumerated().map { Ranked(rank: start + $0.offset, member: $0.element) }
+                let next: String? = r.has_more == 1 && !members.isEmpty ? String(page + 1) : nil
+                return Page<Ranked>(items: ranked, next: next)
+              } row: { (entry: Ranked) in'''),(74,74,'.id(accounts','    }.id(accounts.state.active).navigationTitle(fleetTitle)')])
+          change('Social/CreatorRelations', [(13,13,'var body:', '''  private var followingTitle: String {
+              if alsoFollowsCreator {
+                let count = total.map { String($0) } ?? ""
+                return "我关注的" + count + "人也关注了" + (remoteName ?? "TA")
+              }
+              return (remoteName.map { "我与" + $0 + "的" } ?? "") + "共同关注"
+            }
+            var body: some View {'''),(35,35,'return Page(', '        return Page<Creator>('),(37,37,'row:', '      } row: { (person: Creator) in'),(40,40,'.navigationTitle','    }.navigationTitle(followingTitle)')])
+          PY
+          git diff --check
+
       - name: Build unsigned IPA for personal signing
         run: |
           set -euo pipefail
