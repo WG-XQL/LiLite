@@ -148,17 +148,17 @@ jobs:
           -    let columns = Double(max(1, InterfacePresentation.columns(
           +    let columns = Double(max(1, chosenColumns ?? InterfacePresentation.columns(
           diff --git a/Sources/PiliNative/Settings/MainNavShell.swift b/Sources/PiliNative/Settings/MainNavShell.swift
-          index eda8d7e..19848f0 100644
+          index eda8d7e..3ceaee7 100644
           --- a/Sources/PiliNative/Settings/MainNavShell.swift
           +++ b/Sources/PiliNative/Settings/MainNavShell.swift
           @@ -233,0 +234 @@ struct MainNavShell: View {
           +  @State private var beforeMine: MainTab?
-          @@ -246 +247,2 @@ struct MainNavShell: View {
+          @@ -240,0 +242 @@ struct MainNavShell: View {
+          +    .environment(\.leaveMine, { self.leaveProfile() })
+          @@ -246 +248,2 @@ struct MainNavShell: View {
           -    .onChange(of: active, initial: true) { _, value in
           +    .onChange(of: active, initial: true) { previous, value in
           +      if value == .mine && previous != .mine { beforeMine = previous }
-          @@ -320,0 +323 @@ struct MainNavShell: View {
-          +      .environment(\.leaveMine, tab == .mine ? { leaveProfile() } : nil)
           @@ -327,0 +331,6 @@ struct MainNavShell: View {
           +  private func leaveProfile() {
           +    guard active == .mine, chrome.visible[.mine] == true else { return }
