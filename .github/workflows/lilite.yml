@@ -30,7 +30,7 @@ jobs:
           python3 -m pip install 'meson>=1.8,<2' 'ninja>=1.11,<2' 'Jinja2>=3.1,<4' 'MarkupSafe>=2,<4'
           echo "$RUNNER_TEMP/mpv-env/bin" >> "$GITHUB_PATH"
 
-      - name: Personal UI fixes and home screen appearance
+      - name: Apply navigation, replies and recommendation layout fixes
         run: |
           git apply --unidiff-zero <<'PATCH'
           diff --git a/Sources/PiliNative/Account/ProfileView.swift b/Sources/PiliNative/Account/ProfileView.swift
@@ -257,22 +257,6 @@ jobs:
           +      .fontWeight(type == 1 ? .regular : nil)
           PATCH
           git diff --check
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName 哔哩哔哩' Resources/Info.plist
-          curl -fsSL --retry 3 'https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/30/58/c2/3058c2ea-4962-90f6-fa61-c78e2f68d61b/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/1024x1024bb.png' -o /tmp/store-icon.png
-          python3 -m venv /tmp/icon-env
-          /tmp/icon-env/bin/pip install --only-binary=:all: Pillow
-          /tmp/icon-env/bin/python - <<'PY'
-          from PIL import Image
-          source = Image.open('/tmp/store-icon.png').convert('RGB')
-          assert source.size == (1024,1024)
-          # Keep the white wordmark only, above the seasonal banner.
-          mask = source.crop((0,160,1024,610)).getchannel('G').point(lambda g: max(0, min(255, (g-110)*255/145)))
-          assert 0.15 < sum(mask.histogram()[200:]) / (1024*450) < 0.65
-          icon = Image.new('RGB', source.size, (251,114,153))
-          icon.paste((255,255,255), (0,268,1024,718), mask)
-          icon.save('App/Assets.xcassets/AppIcon.appiconset/AppIcon.png')
-          icon.save('Resources/AppIcon.png')
-          PY
 
       - name: Use SDK 26 fallbacks on Intel and simplify Swift inference
         run: |
