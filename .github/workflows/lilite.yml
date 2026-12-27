@@ -34,55 +34,66 @@ jobs:
         run: |
           git apply --unidiff-zero <<'PATCH'
           diff --git a/Sources/PiliNative/Account/ProfileView.swift b/Sources/PiliNative/Account/ProfileView.swift
-          index b369f2e..19222e5 100644
+          index b369f2e..64f6732 100644
           --- a/Sources/PiliNative/Account/ProfileView.swift
           +++ b/Sources/PiliNative/Account/ProfileView.swift
-          @@ -31 +31 @@ struct ProfileView: View {
+          @@ -6,0 +7,2 @@ struct ProfileView: View {
+          +  @Environment(\.leaveMine) private var leaveMine
+          +  @Environment(\.dismiss) private var dismissProfile
+          @@ -31 +33 @@ struct ProfileView: View {
           -            NavigationLink { DeferredPage { HistorySettings(uid: uid).id(uid) } } label: {
           +            NavigationLink { ProfilePage { HistorySettings(uid: uid).id(uid) } } label: {
-          @@ -38 +38 @@ struct ProfileView: View {
+          @@ -38 +40 @@ struct ProfileView: View {
           -          NavigationLink { DeferredPage { SettingsView() } } label: {
           +          NavigationLink { ProfilePage { SettingsView() } } label: {
-          @@ -44,0 +45 @@ struct ProfileView: View {
-          +      .modifier(MineBackGesture())
-          @@ -53,0 +55 @@ struct ProfileView: View {
+          @@ -44,0 +47,9 @@ struct ProfileView: View {
+          +      .scrollContentBackground(.hidden)
+          +      .background { Color(uiColor: .systemGroupedBackground).ignoresSafeArea() }
+          +      .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
+          +      .toolbarBackground(.visible, for: .navigationBar)
+          +      .background {
+          +        ProfileStackSwipe {
+          +          if let leaveMine { leaveMine() } else { dismissProfile() }
+          +        }.frame(width: 0, height: 0)
+          +      }
+          @@ -53,0 +65 @@ struct ProfileView: View {
           +        ProfilePage {
-          @@ -66,0 +69 @@ struct ProfileView: View {
+          @@ -66,0 +79 @@ struct ProfileView: View {
           +        }
-          @@ -128 +131 @@ struct ProfileView: View {
+          @@ -128 +141 @@ struct ProfileView: View {
           -      NavigationLink { DeferredPage { ListenView() } } label: {
           +      NavigationLink { ProfilePage { ListenView() } } label: {
-          @@ -133 +136 @@ struct ProfileView: View {
+          @@ -133 +146 @@ struct ProfileView: View {
           -          NavigationLink { DeferredPage { Subscriptions(uid: active) } } label: {
           +          NavigationLink { ProfilePage { Subscriptions(uid: active) } } label: {
-          @@ -139 +142 @@ struct ProfileView: View {
+          @@ -139 +152 @@ struct ProfileView: View {
           -          NavigationLink { DeferredPage { Inbox() } } label: {
           +          NavigationLink { ProfilePage { Inbox() } } label: {
-          @@ -155 +158 @@ struct ProfileView: View {
+          @@ -155 +168 @@ struct ProfileView: View {
           -        NavigationLink { ProfileEditor(uid: active) { Task { await refresh() } } } label: {
           +        NavigationLink { ProfilePage { ProfileEditor(uid: active) { Task { await refresh() } } } } label: {
-          @@ -158 +161 @@ struct ProfileView: View {
+          @@ -158 +171 @@ struct ProfileView: View {
           -        NavigationLink { DeferredPage { LoginDevices(uid: active) } } label: {
           +        NavigationLink { ProfilePage { LoginDevices(uid: active) } } label: {
-          @@ -161 +164 @@ struct ProfileView: View {
+          @@ -161 +174 @@ struct ProfileView: View {
           -        NavigationLink { DeferredPage { MobileAuthorization(uid: active) } } label: {
           +        NavigationLink { ProfilePage { MobileAuthorization(uid: active) } } label: {
-          @@ -164 +167 @@ struct ProfileView: View {
+          @@ -164 +177 @@ struct ProfileView: View {
           -        NavigationLink { DeferredPage { SpacePrivacy(uid: active) } } label: {
           +        NavigationLink { ProfilePage { SpacePrivacy(uid: active) } } label: {
-          @@ -169 +172 @@ struct ProfileView: View {
+          @@ -169 +182 @@ struct ProfileView: View {
           -          NavigationLink { DeferredPage { AccountLogs(kind: k, uid: active) } } label: {
           +          NavigationLink { ProfilePage { AccountLogs(kind: k, uid: active) } } label: {
-          @@ -179 +182 @@ struct ProfileView: View {
+          @@ -179 +192 @@ struct ProfileView: View {
           -        NavigationLink { DeferredPage { BlacklistView(uid: "") } } label: {
           +        NavigationLink { ProfilePage { BlacklistView(uid: "") } } label: {
-          @@ -193 +196 @@ struct ProfileView: View {
+          @@ -193 +206 @@ struct ProfileView: View {
           -        NavigationLink { DeferredPage { AccountRolesPanel() } } label: {
           +        NavigationLink { ProfilePage { AccountRolesPanel() } } label: {
-          @@ -213 +216 @@ struct ProfileView: View {
+          @@ -213 +226 @@ struct ProfileView: View {
           -        NavigationLink { DeferredPage { QRLoginView() } } label: { SettingsRowLabel(title: "添加账号", symbol: "plus", color: .blue) }
           +        NavigationLink { ProfilePage { QRLoginView() } } label: { SettingsRowLabel(title: "添加账号", symbol: "plus", color: .blue) }
-          @@ -300,0 +304,27 @@ struct FolderList: View {
+          @@ -300,0 +314,16 @@ struct FolderList: View {
           +
           +private struct LeaveMineKey: EnvironmentKey {
           +  static let defaultValue: (@MainActor () -> Void)? = nil
@@ -93,21 +104,10 @@ jobs:
           +    set { self[LeaveMineKey.self] = newValue }
           +  }
           +}
-          +private struct MineBackGesture: ViewModifier {
-          +  @Environment(\.leaveMine) private var leave
-          +  @Environment(\.dismiss) private var dismiss
-          +  func body(content: Content) -> some View {
-          +    content.simultaneousGesture(DragGesture(minimumDistance: 15, coordinateSpace: .local).onEnded { drag in
-          +      let delta = drag.translation
-          +      guard drag.startLocation.x <= 32, delta.width > 42, delta.width > abs(delta.height) * 1.5 else { return }
-          +      if let leave { leave() } else { dismiss() }
-          +    })
-          +  }
-          +}
           +private struct ProfilePage<Page: View>: View {
           +  @ViewBuilder let page: () -> Page
           +  var body: some View {
-          +    page().background { LeadingEdgeNavigation().frame(width: 0, height: 0) }
+          +    page().background { Color(uiColor: .systemGroupedBackground).ignoresSafeArea() }
           +  }
           +}
           diff --git a/Sources/PiliNative/Library/CatalogGrid.swift b/Sources/PiliNative/Library/CatalogGrid.swift
@@ -120,35 +120,180 @@ jobs:
           -        count: max(1, count)), alignment: .leading, spacing: rowSpacing
           +        count: max(1, large ? 1 : (fixedColumns ?? count))), alignment: .leading, spacing: rowSpacing
           diff --git a/Sources/PiliNative/Library/Feed.swift b/Sources/PiliNative/Library/Feed.swift
-          index 3f48a71..35e9008 100644
+          index 3f48a71..168912b 100644
           --- a/Sources/PiliNative/Library/Feed.swift
           +++ b/Sources/PiliNative/Library/Feed.swift
-          @@ -707,0 +708,2 @@ private struct VideoShelf: View, Equatable {
-          +  @AppStorage("feed.singleColumn") private var singleColumn = true
-          +  private var chosenColumns: Int? { shelf == .recommended ? (singleColumn ? 1 : 2) : nil }
-          @@ -718 +720 @@ private struct VideoShelf: View, Equatable {
+          @@ -159 +159 @@ struct FeedView: View {
+          -        let travel = collapseSearch && !oneRow && hinge == nil ? searchHeight : 0
+          +        let travel = searchTravel(oneRow: oneRow, folded: hinge != nil)
+          @@ -287,0 +288,4 @@ struct FeedView: View {
+          +  private func searchTravel(oneRow: Bool, folded: Bool) -> CGFloat {
+          +    if shelf == .recommended && NavigationLayout.read(layoutData).recommendationMode == .shorts { return 0 }
+          +    return collapseSearch && !oneRow && !folded ? searchHeight : 0
+          +  }
+          @@ -294 +298 @@ struct FeedView: View {
+          -      under: under, shelfID: "\(mobile):\(rules.hashValue):\(owner):\(token)")
+          +      under: under, mode: NavigationLayout.read(layoutData).recommendationMode, shelfID: "\(mobile):\(rules.hashValue):\(owner):\(token)")
+          @@ -342,0 +347 @@ private struct HomeDeck: View, Equatable {
+          +  let mode: HomeRecommendationMode
+          @@ -346 +351 @@ private struct HomeDeck: View, Equatable {
+          -      && a.viewport == b.viewport && a.under == b.under && a.shelfID == b.shelfID
+          +      && a.viewport == b.viewport && a.under == b.under && a.mode == b.mode && a.shelfID == b.shelfID
+          @@ -352 +357,6 @@ private struct HomeDeck: View, Equatable {
+          -        case .recommended: VideoShelf(shelf: .recommended).equatable().id(shelfID)
+          +        case .recommended:
+          +          if mode == .shorts {
+          +            ShortRecommendationShelf().padding(.top, under).modifier(HomeFeedBottomPadding(extra: 0)).id(shelfID)
+          +          } else {
+          +            VideoShelf(shelf: .recommended, mode: mode).equatable().id(shelfID)
+          +          }
+          @@ -363 +373 @@ private struct HomeDeck: View, Equatable {
+          -      .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: under).allowsHitTesting(false) }
+          +      .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: channel == .recommended && mode == .shorts ? 0 : under).allowsHitTesting(false) }
+          @@ -681,0 +692,44 @@ private struct ShelfCell<Card: View>: View, Equatable {
+          +private struct ShortRecommendationShelf: View {
+          +  @Environment(\.activeCatalogPage) private var active
+          +  @State private var model = FeedModel()
+          +  @State private var paging = FeedScrollPaging()
+          +  var body: some View {
+          +    let videos = model.videos.filter { $0.recommendationOpensVideo != false && ArchiveNumber.av($0.bvid) != nil }
+          +    return ZStack {
+          +      Color.black
+          +      if videos.isEmpty {
+          +        emptyState
+          +      } else {
+          +        WGShortFeed(videos: videos, active: active, cursor: model.error == nil ? model.autoCursor : nil) {
+          +          guard active, model.error == nil else { return }
+          +          await model.load(.recommended, reset: false)
+          +        }
+          +        if model.error != nil || (!model.finished && model.autoCursor == nil && !model.busy) {
+          +          VStack {
+          +            Button(model.error == nil ? "加载更多" : "加载失败，点此重试") {
+          +              Task { await model.retry(.recommended) }
+          +            }.buttonStyle(.borderedProminent).padding(.top, 8)
+          +            Spacer()
+          +          }
+          +        }
+          +      }
+          +    }.clipped().modifier(ShelfActivation(model: model, paging: paging, shelf: .recommended))
+          +  }
+          +  private var emptyState: some View {
+          +    VStack(spacing: 16) {
+          +      MobileFeedAuthorizationTip()
+          +      if model.busy || (!model.loaded && model.error == nil) {
+          +        ProgressView().tint(.white)
+          +      } else {
+          +        Text(model.error ?? "暂无可播放的推荐视频").multilineTextAlignment(.center)
+          +        Button(model.error == nil ? "换一批" : "重试") {
+          +          Task {
+          +            if model.error != nil { await model.retry(.recommended) }
+          +            else { await model.load(.recommended, reset: model.finished) }
+          +          }
+          +        }.buttonStyle(.borderedProminent)
+          +      }
+          +    }.padding().foregroundStyle(.white)
+          +  }
+          +}
+          +
+          @@ -685 +739 @@ private struct VideoShelf: View, Equatable {
+          -    a.shelf == b.shelf && (a.openRank == nil) == (b.openRank == nil)
+          +    a.shelf == b.shelf && a.mode == b.mode && (a.openRank == nil) == (b.openRank == nil)
+          @@ -707,0 +762,2 @@ private struct VideoShelf: View, Equatable {
+          +  var mode: HomeRecommendationMode = .double
+          +  private var chosenColumns: Int? { shelf == .recommended ? (mode == .single ? 1 : 2) : nil }
+          @@ -718 +774 @@ private struct VideoShelf: View, Equatable {
           -    let featured = featuredFirst && shelf == .recommended && sizeClass != .regular ? firstSection.first : nil
           +    let featured = featuredFirst && chosenColumns == 2 && sizeClass != .regular ? firstSection.first : nil
-          @@ -720 +722 @@ private struct VideoShelf: View, Equatable {
+          @@ -720 +776 @@ private struct VideoShelf: View, Equatable {
           -      CatalogGrid(home: shelf == .recommended, gap: HomeCardStyle.gap, rowSpacing: CGFloat(HomeCardStyle.gap)) {
           +      CatalogGrid(home: shelf == .recommended, fixedColumns: chosenColumns, gap: HomeCardStyle.gap, rowSpacing: CGFloat(HomeCardStyle.gap)) {
-          @@ -798 +800,10 @@ private struct VideoShelf: View, Equatable {
+          @@ -798 +854,3 @@ private struct VideoShelf: View, Equatable {
           -    if shelf == .recommended { MobileFeedAuthorizationTip() }
           +    if shelf == .recommended {
           +      MobileFeedAuthorizationTip()
-          +      HStack {
-          +        Spacer()
-          +        Picker("推荐布局", selection: $singleColumn) {
-          +          Text("单列").tag(true)
-          +          Text("双列").tag(false)
-          +        }.pickerStyle(.segmented).frame(width: 136)
-          +      }
           +    }
-          @@ -978 +989 @@ private struct VideoShelf: View, Equatable {
+          @@ -978 +1036 @@ private struct VideoShelf: View, Equatable {
           -    let columns = Double(max(1, InterfacePresentation.columns(
           +    let columns = Double(max(1, chosenColumns ?? InterfacePresentation.columns(
+          diff --git a/Sources/PiliNative/Settings/EdgeSwipePriority.swift b/Sources/PiliNative/Settings/EdgeSwipePriority.swift
+          index a11d60f..e54bc6a 100644
+          --- a/Sources/PiliNative/Settings/EdgeSwipePriority.swift
+          +++ b/Sources/PiliNative/Settings/EdgeSwipePriority.swift
+          @@ -96,0 +97 @@ struct LeadingEdgeNavigation: UIViewControllerRepresentable {
+          +    static func ownsSwipe(on page: UIViewController) -> Bool { claims.object(forKey: page)?.pan != nil }
+          @@ -178,0 +180,70 @@ struct LeadingEdgeNavigation: UIViewControllerRepresentable {
+          +/// One fallback on the profile stack, including links pushed by Settings and the toolbar.
+          +/// UIKit gets first refusal so its interactive pop, bar materials and cancellation stay together.
+          +struct ProfileStackSwipe: UIViewControllerRepresentable {
+          +  let leaveRoot: @MainActor () -> Void
+          +  func makeUIViewController(context: Context) -> Probe { Probe() }
+          +  func updateUIViewController(_ probe: Probe, context: Context) { probe.leaveRoot = leaveRoot }
+          +  static func dismantleUIViewController(_ probe: Probe, coordinator: ()) { probe.detach() }
+          +
+          +  final class Probe: UIViewController, UIGestureRecognizerDelegate {
+          +    var leaveRoot: @MainActor () -> Void = {}
+          +    private weak var nav: UINavigationController?
+          +    private weak var startPage: UIViewController?
+          +    private var pan: UIPanGestureRecognizer?
+          +    override func loadView() { view = UIView(); view.isUserInteractionEnabled = false }
+          +    override func viewDidAppear(_ animated: Bool) {
+          +      super.viewDidAppear(animated)
+          +      guard let stack = navigationController, stack !== nav,
+          +        let root = stack.viewControllers.first?.viewIfLoaded, view.isDescendant(of: root) else { return }
+          +      detach()
+          +      nav = stack
+          +      let gesture = UIPanGestureRecognizer(target: self, action: #selector(drag(_:)))
+          +      gesture.maximumNumberOfTouches = 1
+          +      gesture.delegate = self
+          +      stack.view.addGestureRecognizer(gesture)
+          +      pan = gesture
+          +    }
+          +    func detach() {
+          +      if let pan { pan.view?.removeGestureRecognizer(pan) }
+          +      pan = nil
+          +      nav = nil
+          +      startPage = nil
+          +    }
+          +    private func direction(_ host: UIView) -> CGFloat {
+          +      host.effectiveUserInterfaceLayoutDirection == .rightToLeft ? -1 : 1
+          +    }
+          +    private func available(_ nav: UINavigationController, _ page: UIViewController) -> Bool {
+          +      nav.topViewController === page && nav.transitionCoordinator == nil && nav.presentedViewController == nil
+          +        && page.presentedViewController == nil && !NavigationPopBlock.blocks(page) && !CardZoom.busy
+          +        && !CardZoom.systemZoom(page) && !LeadingEdgeNavigation.Probe.ownsSwipe(on: page)
+          +    }
+          +    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+          +      guard let host = gesture.view, let nav, let page = nav.topViewController, available(nav, page),
+          +        let content = page.viewIfLoaded, touch.view?.isDescendant(of: content) == true else { return false }
+          +      let x = touch.location(in: host).x
+          +      guard (direction(host) > 0 ? x - host.bounds.minX : host.bounds.maxX - x) <= 44 else { return false }
+          +      startPage = page
+          +      return true
+          +    }
+          +    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+          +      guard let host = gesture.view, let pan, let nav, let startPage, available(nav, startPage) else { return false }
+          +      let velocity = pan.velocity(in: host)
+          +      return velocity.x * direction(host) > abs(velocity.y) * 1.5
+          +    }
+          +    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+          +      other === nav?.interactivePopGestureRecognizer || other === nav?.piliContentPopGesture
+          +    }
+          +    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+          +      (other.view as? UIScrollView)?.panGestureRecognizer === other
+          +    }
+          +    @objc private func drag(_ gesture: UIPanGestureRecognizer) {
+          +      guard gesture.state == .ended, let host = gesture.view, let nav, let startPage,
+          +        available(nav, startPage) else { return }
+          +      let delta = gesture.translation(in: host), distance = delta.x * direction(host)
+          +      guard distance > 42, distance > abs(delta.y) * 1.5 else { return }
+          +      if nav.viewControllers.count > 1 { nav.popViewController(animated: true) }
+          +      else { leaveRoot() }
+          +    }
+          +  }
+          +}
+          +
           diff --git a/Sources/PiliNative/Settings/MainNavShell.swift b/Sources/PiliNative/Settings/MainNavShell.swift
-          index eda8d7e..3ceaee7 100644
+          index eda8d7e..adb59b7 100644
           --- a/Sources/PiliNative/Settings/MainNavShell.swift
           +++ b/Sources/PiliNative/Settings/MainNavShell.swift
           @@ -233,0 +234 @@ struct MainNavShell: View {
@@ -159,29 +304,78 @@ jobs:
           -    .onChange(of: active, initial: true) { _, value in
           +    .onChange(of: active, initial: true) { previous, value in
           +      if value == .mine && previous != .mine { beforeMine = previous }
-          @@ -327,0 +331,6 @@ struct MainNavShell: View {
+          @@ -274,0 +278 @@ struct MainNavShell: View {
+          +        .environment(\.leaveMine, nil)
+          @@ -327,0 +332,7 @@ struct MainNavShell: View {
           +  private func leaveProfile() {
           +    guard active == .mine, chrome.visible[.mine] == true else { return }
           +    let previous = beforeMine.flatMap { layout.tabs.contains($0) ? $0 : nil }
           +    guard let target = previous ?? layout.tabs.first(where: { $0 != .mine }) else { return }
-          +    TabCrossfade.run { select(target) }
+          +    // A swipe should reveal the live tab, not a tinted snapshot of the profile list.
+          +    select(target)
           +  }
+          diff --git a/Sources/PiliNative/Settings/NavigationLayout.swift b/Sources/PiliNative/Settings/NavigationLayout.swift
+          index 3087363..b22e3b6 100644
+          --- a/Sources/PiliNative/Settings/NavigationLayout.swift
+          +++ b/Sources/PiliNative/Settings/NavigationLayout.swift
+          @@ -28,0 +29,11 @@ struct NavigationLayoutPanel: View {
+          +      Section {
+          +        Picker("首页推荐模式", selection: $draft.recommendationMode) {
+          +          ForEach(HomeRecommendationMode.allCases, id: \.self) { mode in
+          +            Text(mode.title).tag(mode)
+          +          }
+          +        }.pickerStyle(.segmented)
+          +      } header: {
+          +        Text("首页推荐模式")
+          +      } footer: {
+          +        Text("短视频模式下，上下滑动切换视频，轻点标题查看详情。自动播放和预加载会消耗流量。")
+          +      }.settingAnchor("NavigationLayoutPanel/首页推荐模式")
+          diff --git a/Sources/PiliNative/Settings/NavigationRules.swift b/Sources/PiliNative/Settings/NavigationRules.swift
+          index 696225f..cdfbe83 100644
+          --- a/Sources/PiliNative/Settings/NavigationRules.swift
+          +++ b/Sources/PiliNative/Settings/NavigationRules.swift
+          @@ -73,0 +74,11 @@ enum HomeChannel: String, Codable, CaseIterable, Identifiable {
+          +enum HomeRecommendationMode: String, Codable, CaseIterable {
+          +  case shorts, single, double
+          +  var title: String {
+          +    switch self {
+          +    case .shorts: return "短视频"
+          +    case .single: return "单列"
+          +    case .double: return "双列"
+          +    }
+          +  }
+          +}
+          +
+          @@ -74,0 +86 @@ struct NavigationLayout: Codable, Equatable {
+          +  var recommendationMode: HomeRecommendationMode = .shorts
+          @@ -86 +98 @@ struct NavigationLayout: Codable, Equatable {
+          -    case tabs, channels, launch, sidebar, iconOnly, tabletNav, floating, spaciousBar, collapseTop,
+          +    case recommendationMode, tabs, channels, launch, sidebar, iconOnly, tabletNav, floating, spaciousBar, collapseTop,
+          @@ -91,0 +104 @@ struct NavigationLayout: Codable, Equatable {
+          +    recommendationMode = try c.decodeIfPresent(HomeRecommendationMode.self, forKey: .recommendationMode) ?? .shorts
           diff --git a/Sources/PiliNative/Settings/RecommendationSettings.swift b/Sources/PiliNative/Settings/RecommendationSettings.swift
-          index 65d92e8..ec608b6 100644
+          index 65d92e8..b699c4e 100644
           --- a/Sources/PiliNative/Settings/RecommendationSettings.swift
           +++ b/Sources/PiliNative/Settings/RecommendationSettings.swift
-          @@ -4 +4 @@ struct RecommendationSettings: View {
+          @@ -4 +3,0 @@ struct RecommendationSettings: View {
           -  @AppStorage("grid.recommendWidth") private var recWidth = 240.0
-          +  @AppStorage("feed.singleColumn") private var singleColumn = true
-          @@ -18 +18,4 @@ struct RecommendationSettings: View {
+          @@ -18 +16,0 @@ struct RecommendationSettings: View {
           -        SettingStepper(title: "首页推荐", value: $recWidth, range: 150...500, step: 10) { "\(Int($0)) 点" }
-          +        Picker("首页推荐", selection: $singleColumn) {
-          +          Text("单列").tag(true)
-          +          Text("双列").tag(false)
-          +        }
-          @@ -26 +29 @@ struct RecommendationSettings: View {
+          @@ -26 +24 @@ struct RecommendationSettings: View {
           -        Text("关闭时与官方客户端一样，全部推荐都以双列卡片显示。")
           +        Text("首个推荐使用大卡片仅在双列模式下生效。")
+          diff --git a/Sources/PiliNative/Settings/SettingSearchData.swift b/Sources/PiliNative/Settings/SettingSearchData.swift
+          index 320c7da..da45bde 100644
+          --- a/Sources/PiliNative/Settings/SettingSearchData.swift
+          +++ b/Sources/PiliNative/Settings/SettingSearchData.swift
+          @@ -119,0 +120 @@ NavigationLayoutPanel/首页频道
+          +NavigationLayoutPanel/首页推荐模式
+          diff --git a/Sources/PiliNative/Settings/SettingSearchTerms.swift b/Sources/PiliNative/Settings/SettingSearchTerms.swift
+          index e70d80e..cea2095 100644
+          --- a/Sources/PiliNative/Settings/SettingSearchTerms.swift
+          +++ b/Sources/PiliNative/Settings/SettingSearchTerms.swift
+          @@ -97,0 +98 @@ RecommendationSettings/保留上次推荐	enableSaveLastData 下拉刷新时保
+          +NavigationLayoutPanel/首页推荐模式	短视频 竖滑 单列 双列 推荐布局 自动播放 预热
           diff --git a/Sources/PiliNative/Social/Creators.swift b/Sources/PiliNative/Social/Creators.swift
           index 3f15803..7759a91 100644
           --- a/Sources/PiliNative/Social/Creators.swift
@@ -255,6 +449,351 @@ jobs:
           +    ReplyRichText(content: showing ? translated! : reply.content, maxLines: lines, lineSpacing: type == 1 ? 3 : 4,
           +      textStyle: type == 1 ? .subheadline : .body)
           +      .fontWeight(type == 1 ? .regular : nil)
+          diff --git a/Sources/PiliNative/Library/WGShortFeed.swift b/Sources/PiliNative/Library/WGShortFeed.swift
+          new file mode 100644
+          index 0000000..6240588
+          --- /dev/null
+          +++ b/Sources/PiliNative/Library/WGShortFeed.swift
+          @@ -0,0 +1,339 @@
+          +import AVFoundation
+          +import Combine
+          +import SwiftUI
+          +import UIKit
+          +
+          +/// Embedded inside the home channel; the caller provides the unobscured viewport.
+          +@MainActor struct WGShortFeed: View {
+          +  let videos: [Video]
+          +  let active: Bool
+          +  let cursor: Int?
+          +  let loadMore: @MainActor () async -> Void
+          +
+          +  @Environment(\.scenePhase) private var phase
+          +  @State private var position: String?
+          +  @State private var moving = false
+          +  @State private var visible = false
+          +  @State private var current: WGShortClip?
+          +  @State private var next: WGShortClip?
+          +
+          +  private struct Selection: Equatable {
+          +    let id: String?, following: String?, moving: Bool
+          +  }
+          +
+          +  var body: some View {
+          +    let index = position.flatMap { id in videos.firstIndex { $0.id == id } } ?? 0
+          +    let enabled = active && phase == .active && !videos.isEmpty
+          +    let selected = enabled ? videos[index] : nil
+          +    let following = enabled && index + 1 < videos.count ? videos[index + 1] : nil
+          +    let request = enabled && videos.count - index <= 4 ? cursor : nil
+          +    ScrollView(.vertical) {
+          +      LazyVStack(spacing: 0) {
+          +        ForEach(videos) { video in
+          +          WGShortPage(video: video, clip: clip(for: video))
+          +            .containerRelativeFrame([.horizontal, .vertical])
+          +            .clipped()
+          +            .id(video.id)
+          +        }
+          +      }.scrollTargetLayout()
+          +    }
+          +    .background(Color.black)
+          +    .scrollIndicators(.hidden)
+          +    .scrollTargetBehavior(.paging)
+          +    .scrollPosition(id: $position, anchor: .center)
+          +    .piliOnScrollPhaseChange { _, state, _ in
+          +      moving = state != .idle && state != .tracking
+          +      if moving { current?.focus(false) }
+          +    }
+          +    .onAppear {
+          +      visible = true
+          +      select(selected, following: following)
+          +    }
+          +    .onDisappear {
+          +      visible = false
+          +      moving = false
+          +      stop()
+          +    }
+          +    .onChange(of: Selection(id: selected?.id, following: following?.id, moving: moving)) { _, _ in
+          +      select(selected, following: following)
+          +    }
+          +    .task(id: request) {
+          +      if request != nil && !Task.isCancelled { await loadMore() }
+          +    }
+          +    .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification)
+          +      .receive(on: DispatchQueue.main)) { note in
+          +      if let item = note.object as? AVPlayerItem, current?.player?.currentItem === item {
+          +        current?.replay()
+          +      }
+          +    }
+          +    .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification)
+          +      .receive(on: DispatchQueue.main)) { note in
+          +      if let item = note.object as? AVPlayerItem, current?.player?.currentItem === item {
+          +        current?.failed()
+          +      }
+          +    }
+          +  }
+          +
+          +  private func select(_ selected: Video?, following: Video?) {
+          +    guard visible, let selected else { stop(); return }
+          +    // LazyVStack can mount several pages during a fling. Only the settled page owns audio.
+          +    guard !moving else { current?.focus(false); return }
+          +    if current?.id != selected.id {
+          +      current?.stop()
+          +      current = next?.id == selected.id ? next : WGShortClip(selected)
+          +      if next === current { next = nil }
+          +    }
+          +    current?.focus(true)
+          +    if next?.id != following?.id {
+          +      next?.stop()
+          +      next = following.map { WGShortClip($0, warm: true) }
+          +    }
+          +  }
+          +
+          +  private func clip(for video: Video) -> WGShortClip? {
+          +    if current?.id == video.id { return current }
+          +    return next?.id == video.id ? next : nil
+          +  }
+          +
+          +  private func stop() {
+          +    current?.stop()
+          +    next?.stop()
+          +    current = nil
+          +    next = nil
+          +  }
+          +}
+          +
+          +/// A warm clip keeps its actual player, resource loader and decoded frame on promotion.
+          +@MainActor @Observable private final class WGShortClip {
+          +  private let video: Video
+          +  var id: String { video.id }
+          +  private(set) var player: AVPlayer?
+          +  private(set) var message: String?
+          +  private(set) var paused = false
+          +  private(set) var preview = false
+          +  @ObservationIgnored private var focused = false
+          +  @ObservationIgnored private var task: Task<Void, Never>?
+          +  @ObservationIgnored private var loader: MediaLoader?
+          +  @ObservationIgnored private var status: NSKeyValueObservation?
+          +  @ObservationIgnored private var generation = 0
+          +  @ObservationIgnored private var routes: [URL] = []
+          +  @ObservationIgnored private var reference: URL?
+          +  @ObservationIgnored private var owner = ""
+          +
+          +  init(_ video: Video, warm: Bool = false) {
+          +    self.video = video
+          +    load(warm: warm)
+          +  }
+          +
+          +  private static func cid(_ video: Video) -> Int64? {
+          +    if let cid = video.cid, cid > 0 { return cid }
+          +    return video.pages?.first(where: { $0.cid > 0 })?.cid
+          +  }
+          +
+          +  private func load(warm: Bool) {
+          +    message = nil
+          +    task = Task(priority: warm ? .utility : .userInitiated) { [weak self, video] in
+          +      do {
+          +        // Give a cold foreground request a head start; skip the delay if promoted.
+          +        if warm && self?.focused == false { try await Task.sleep(for: .milliseconds(180)) }
+          +        let owner = try await AccountJar.shared.current(.role(.video))?.id ?? ""
+          +        try Task.checkCancellation()
+          +        let cid: Int64
+          +        if let known = Self.cid(video) { cid = known }
+          +        else {
+          +          let detail = try await ArchiveDetailPrefetch.shared.detail(video.bvid)
+          +          guard let first = Self.cid(detail) else { throw ServiceError("未找到视频分 P") }
+          +          cid = first
+          +        }
+          +        try Task.checkCancellation()
+          +        let source = try await BiliAPI.shared.playback(video.bvid, cid: cid, expectedAccount: owner)
+          +        guard let self, !Task.isCancelled else { return }
+          +        self.owner = owner
+          +        self.reference = source.reference
+          +        self.routes = [source.url] + source.backups
+          +        self.preview = source.preview
+          +        self.attach()
+          +      } catch {
+          +        if !Task.isCancelled { self?.message = error.localizedDescription }
+          +      }
+          +    }
+          +  }
+          +
+          +  private func attach() {
+          +    detach()
+          +    guard let reference, !routes.isEmpty else { message = "播放失败，请重试"; return }
+          +    let loader = MediaLoader(url: routes.removeFirst(), reference: reference) { [owner] in
+          +      guard (try await AccountJar.shared.current(.role(.video))?.id ?? "") == owner else {
+          +        throw ServiceError("视频账号已切换")
+          +      }
+          +    }
+          +    self.loader = loader
+          +    let item = loader.makeItem()
+          +    item.preferredForwardBufferDuration = focused ? 5 : 1
+          +    let player = AVPlayer(playerItem: item)
+          +    player.isMuted = true
+          +    player.actionAtItemEnd = .pause
+          +    self.player = player
+          +    let token = generation
+          +    status = item.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
+          +      Task { @MainActor [weak self] in
+          +        guard let self, token == self.generation, let player = self.player else { return }
+          +        switch player.currentItem?.status {
+          +        case .failed: self.failed()
+          +        case .readyToPlay:
+          +          if self.focused { self.playIfNeeded() }
+          +          else if !self.paused && player.status == .readyToPlay {
+          +            player.preroll(atRate: 1) { _ in }
+          +          }
+          +        default: break
+          +        }
+          +      }
+          +    }
+          +  }
+          +
+          +  func focus(_ value: Bool) {
+          +    guard focused != value else { return }
+          +    focused = value
+          +    if value { playIfNeeded() }
+          +    else {
+          +      player?.isMuted = true
+          +      player?.pause()
+          +    }
+          +  }
+          +
+          +  private func playIfNeeded() {
+          +    guard focused, !paused, let player, player.currentItem?.status == .readyToPlay else { return }
+          +    player.cancelPendingPrerolls()
+          +    player.currentItem?.preferredForwardBufferDuration = 5
+          +    ListenQueue.shared.yieldPlaybackToVideo()
+          +    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+          +    player.isMuted = false
+          +    player.playImmediately(atRate: 1)
+          +  }
+          +
+          +  func toggle() {
+          +    guard focused else { return }
+          +    paused.toggle()
+          +    if paused { player?.pause() } else { playIfNeeded() }
+          +  }
+          +
+          +  func replay() {
+          +    player?.seek(to: .zero)
+          +    playIfNeeded()
+          +  }
+          +
+          +  func failed() { attach() }
+          +
+          +  func retry() {
+          +    guard focused else { return }
+          +    stop()
+          +    focused = true
+          +    paused = false
+          +    load(warm: false)
+          +  }
+          +
+          +  private func detach() {
+          +    generation &+= 1
+          +    status?.invalidate()
+          +    status = nil
+          +    player?.isMuted = true
+          +    player?.pause()
+          +    player?.cancelPendingPrerolls()
+          +    player?.replaceCurrentItem(with: nil)
+          +    player = nil
+          +    loader?.stop()
+          +    loader = nil
+          +  }
+          +
+          +  func stop() {
+          +    focused = false
+          +    task?.cancel()
+          +    task = nil
+          +    detach()
+          +  }
+          +}
+          +
+          +private struct WGShortPage: View {
+          +  let video: Video
+          +  let clip: WGShortClip?
+          +  @State private var displayed: ObjectIdentifier?
+          +
+          +  var body: some View {
+          +    ZStack {
+          +      Color.black
+          +      if let player = clip?.player {
+          +        let key = ObjectIdentifier(player)
+          +        WGShortSurface(player: player) { displayed = key }.id(key)
+          +      }
+          +      if displayed == nil || displayed != clip?.player.map({ ObjectIdentifier($0) }) {
+          +        if let url = video.cover {
+          +          SiteThumbnail(url: url) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+          +        }
+          +        if clip?.message == nil && clip?.paused != true { ProgressView().tint(.white) }
+          +      }
+          +      if let clip {
+          +        if let message = clip.message {
+          +          Button(action: clip.retry) {
+          +            VStack(spacing: 8) {
+          +              Text(message).lineLimit(3)
+          +              Label("重新加载", systemImage: "arrow.clockwise")
+          +            }.padding().background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 16))
+          +          }.padding()
+          +        } else {
+          +          Button(action: clip.toggle) {
+          +            Color.clear.contentShape(Rectangle()).overlay {
+          +              if clip.paused { Image(systemName: "play.fill").font(.largeTitle).shadow(radius: 4) }
+          +            }
+          +          }.accessibilityLabel(clip.paused ? "播放" : "暂停")
+          +        }
+          +      }
+          +    }
+          +    .overlay(alignment: .bottomLeading) {
+          +      NavigationLink(value: video) {
+          +        VStack(alignment: .leading, spacing: 6) {
+          +          if let name = video.owner?.name, !name.isEmpty { Text("@" + name).font(.headline) }
+          +          HStack {
+          +            Text(video.title).font(.body).lineLimit(2).multilineTextAlignment(.leading)
+          +            Image(systemName: "chevron.right").font(.caption.bold())
+          +          }
+          +          if clip?.preview == true { Text("试看").font(.caption) }
+          +        }
+          +        .frame(maxWidth: .infinity, alignment: .leading)
+          +        .padding().padding(.top, 24)
+          +        .background(LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom))
+          +      }
+          +    }
+          +    .buttonStyle(.plain).foregroundStyle(.white)
+          +  }
+          +}
+          +
+          +/// Item readiness precedes video output. Keep the thumbnail until this layer has a frame.
+          +private struct WGShortSurface: UIViewRepresentable {
+          +  let player: AVPlayer
+          +  let ready: @MainActor @Sendable () -> Void
+          +
+          +  final class Surface: UIView {
+          +    override class var layerClass: AnyClass { AVPlayerLayer.self }
+          +    var output: AVPlayerLayer { layer as! AVPlayerLayer }
+          +    var observation: NSKeyValueObservation?
+          +  }
+          +
+          +  func makeUIView(context: Context) -> Surface {
+          +    let view = Surface()
+          +    view.output.videoGravity = .resizeAspect
+          +    view.output.player = player
+          +    view.observation = view.output.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak view, ready] _, _ in
+          +      Task { @MainActor [weak view] in
+          +        guard let view, view.output.isReadyForDisplay, view.output.player != nil else { return }
+          +        view.observation = nil
+          +        ready()
+          +      }
+          +    }
+          +    return view
+          +  }
+          +  func updateUIView(_ view: Surface, context: Context) {}
+          +  static func dismantleUIView(_ view: Surface, coordinator: ()) {
+          +    view.observation = nil
+          +    view.output.player = nil
+          +  }
+          +}
           PATCH
           git diff --check
 
