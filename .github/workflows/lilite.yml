@@ -120,16 +120,33 @@ jobs:
           -        count: max(1, count)), alignment: .leading, spacing: rowSpacing
           +        count: max(1, large ? 1 : (fixedColumns ?? count))), alignment: .leading, spacing: rowSpacing
           diff --git a/Sources/PiliNative/Library/Feed.swift b/Sources/PiliNative/Library/Feed.swift
-          index 3f48a71..65917bd 100644
+          index 3f48a71..a539e83 100644
           --- a/Sources/PiliNative/Library/Feed.swift
           +++ b/Sources/PiliNative/Library/Feed.swift
           @@ -14,0 +15 @@ final class FeedModel {
           +  private(set) var refreshNote: String?
+          @@ -58 +59 @@ final class FeedModel {
+          -  func load(_ shelf: Shelf, reset: Bool) async {
+          +  func load(_ shelf: Shelf, reset: Bool, onRefreshed: (@MainActor () -> Void)? = nil) async {
+          @@ -61 +62 @@ final class FeedModel {
+          -    await fetch(Request(shelf:shelf,reset:reset,page:reset ? 1:page+1))
+          +    await fetch(Request(shelf:shelf,reset:reset,page:reset ? 1:page+1), onRefreshed: onRefreshed)
+          @@ -63 +64 @@ final class FeedModel {
+          -  func retry(_ shelf:Shelf) async {
+          +  func retry(_ shelf:Shelf, onRefreshed: (@MainActor () -> Void)? = nil) async {
+          @@ -65,2 +66,2 @@ final class FeedModel {
+          -    if let failed,failed.shelf==shelf {await fetch(failed)}
+          -    else {await load(shelf,reset:videos.isEmpty)}
+          +    if let failed,failed.shelf==shelf {await fetch(failed, onRefreshed: onRefreshed)}
+          +    else {await load(shelf,reset:videos.isEmpty, onRefreshed: onRefreshed)}
+          @@ -68 +69 @@ final class FeedModel {
+          -  private func fetch(_ request:Request) async {
+          +  private func fetch(_ request:Request, onRefreshed: (@MainActor () -> Void)?) async {
           @@ -87,3 +87,0 @@ final class FeedModel {
           -      let batch = try await request(next)
           -      guard token == t, !Task.isCancelled else { return }
           -      let last = next
-          @@ -92,2 +90,41 @@ final class FeedModel {
+          @@ -92,2 +90,43 @@ final class FeedModel {
           -      let keepPrevious = reset && shelf == .recommended
           -        && (UserDefaults.standard.object(forKey: "feed.keepPrevious") as? Bool ?? true)
           +      if reset && shelf == .recommended {
@@ -168,29 +185,31 @@ jobs:
           +        autoCursor = hasMore && !interrupted && !selection.fresh.isEmpty ? last + 1 : nil
           +        finished = !hasMore
           +        loaded = true
+          +        // Only the request that actually committed new recommendations may signal success.
+          +        if !interrupted && !selection.fresh.isEmpty { onRefreshed?() }
           +        return
           +      }
           +      let batch = try await request(next)
           +      guard token == t, revision == contentRevision, !Task.isCancelled else { return }
           +      let last = next
-          @@ -100,4 +137 @@ final class FeedModel {
+          @@ -100,4 +139 @@ final class FeedModel {
           -        let old = keepPrevious ? previous.prefix(previous.count > 200 ? 50 : previous.count).filter {
           -          !Task.isCancelled && seen.insert($0.id).inserted && policy.allows($0, from: filterSource)
           -        } : []
           -        return ((reset ? [] : previous) + fresh + old, old.first?.id, !fresh.isEmpty)
           +        return ((reset ? [] : previous) + fresh, !fresh.isEmpty)
-          @@ -109 +143 @@ final class FeedModel {
+          @@ -109 +145 @@ final class FeedModel {
           -        if reset { retainedStart = result.1; emptyRun = 0 }
           +        if reset { retainedStart = nil; emptyRun = 0 }
-          @@ -114,2 +148,2 @@ final class FeedModel {
+          @@ -114,2 +150,2 @@ final class FeedModel {
           -        emptyRun = result.2 ? 0 : emptyRun + 1
           -        let keepGoing = shelf == .recommended ? emptyRun < 3 : result.2
           +        emptyRun = result.1 ? 0 : emptyRun + 1
           +        let keepGoing = shelf == .recommended ? emptyRun < 3 : result.1
-          @@ -123,0 +158,32 @@ final class FeedModel {
+          @@ -123,0 +160,32 @@ final class FeedModel {
           +/// Count playable videos after filtering, independent of the server's page size.
           +private struct RecommendationBatch {
-          +  static let target = 20
+          +  static let target = 10
           +  private var seen: Set<String>
           +  private(set) var fresh: [Video] = []
           +  private var pages = 0
@@ -220,40 +239,40 @@ jobs:
           +    }
           +  }
           +}
-          @@ -294 +360 @@ struct FeedView: View {
+          @@ -294 +362 @@ struct FeedView: View {
           -      under: under, shelfID: "\(mobile):\(rules.hashValue):\(owner):\(token)")
           +      under: under, mode: NavigationLayout.read(layoutData).recommendationMode, shelfID: "\(mobile):\(rules.hashValue):\(owner):\(token)")
-          @@ -342,0 +409 @@ private struct HomeDeck: View, Equatable {
+          @@ -342,0 +411 @@ private struct HomeDeck: View, Equatable {
           +  let mode: HomeRecommendationMode
-          @@ -346 +413 @@ private struct HomeDeck: View, Equatable {
+          @@ -346 +415 @@ private struct HomeDeck: View, Equatable {
           -      && a.viewport == b.viewport && a.under == b.under && a.shelfID == b.shelfID
           +      && a.viewport == b.viewport && a.under == b.under && a.mode == b.mode && a.shelfID == b.shelfID
-          @@ -352 +419,2 @@ private struct HomeDeck: View, Equatable {
+          @@ -352 +421,2 @@ private struct HomeDeck: View, Equatable {
           -        case .recommended: VideoShelf(shelf: .recommended).equatable().id(shelfID)
           +        case .recommended:
           +          VideoShelf(shelf: .recommended, mode: mode).equatable().id(shelfID)
-          @@ -685 +753 @@ private struct VideoShelf: View, Equatable {
+          @@ -685 +755 @@ private struct VideoShelf: View, Equatable {
           -    a.shelf == b.shelf && (a.openRank == nil) == (b.openRank == nil)
           +    a.shelf == b.shelf && a.mode == b.mode && (a.openRank == nil) == (b.openRank == nil)
-          @@ -707,0 +776,2 @@ private struct VideoShelf: View, Equatable {
+          @@ -707,0 +778,2 @@ private struct VideoShelf: View, Equatable {
           +  var mode: HomeRecommendationMode = .single
           +  private var chosenColumns: Int? { shelf == .recommended ? (mode == .single ? 1 : 2) : nil }
-          @@ -716,3 +786,2 @@ private struct VideoShelf: View, Equatable {
+          @@ -716,3 +788,2 @@ private struct VideoShelf: View, Equatable {
           -    // The large first card is optional (设置 › 推荐过滤 › 首个推荐使用大卡片); by default every
           -    // recommendation is an official double-column card.
           -    let featured = featuredFirst && shelf == .recommended && sizeClass != .regular ? firstSection.first : nil
           +    // Only the two-column layout needs a separate featured card.
           +    let featured = featuredFirst && chosenColumns == 2 && sizeClass != .regular ? firstSection.first : nil
-          @@ -720 +789 @@ private struct VideoShelf: View, Equatable {
+          @@ -720 +791 @@ private struct VideoShelf: View, Equatable {
           -      CatalogGrid(home: shelf == .recommended, gap: HomeCardStyle.gap, rowSpacing: CGFloat(HomeCardStyle.gap)) {
           +      CatalogGrid(home: shelf == .recommended, fixedColumns: chosenColumns, gap: HomeCardStyle.gap, rowSpacing: CGFloat(HomeCardStyle.gap)) {
-          @@ -772,4 +841 @@ private struct VideoShelf: View, Equatable {
+          @@ -772,4 +843 @@ private struct VideoShelf: View, Equatable {
           -    }).piliRefreshable {
           -      paging.endDrag()
           -      await model.load(shelf, reset: true)
           -    }
           +    }).modifier(refreshControl(proxy))
-          @@ -779,0 +846,12 @@ private struct VideoShelf: View, Equatable {
+          @@ -779,0 +848,17 @@ private struct VideoShelf: View, Equatable {
           +  private func refreshControl(_ proxy: ScrollViewProxy) -> NativePullRefresh {
           +    var top: (@MainActor () -> Void)?
           +    if shelf == .recommended {
@@ -262,11 +281,16 @@ jobs:
           +    return NativePullRefresh(refresh: {
           +      paging.endDrag()
           +      paging.cancelLoad()
-          +      await model.load(shelf, reset: true)
+          +      await model.load(shelf, reset: true, onRefreshed: refreshFeedback)
           +    }, recommendationTop: top)
           +  }
           +
-          @@ -798 +876,6 @@ private struct VideoShelf: View, Equatable {
+          +  @MainActor private func refreshFeedback() {
+          +    guard paging.active, !Task.isCancelled, UIApplication.shared.applicationState == .active else { return }
+          +    UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.65)
+          +  }
+          +
+          @@ -798 +883,6 @@ private struct VideoShelf: View, Equatable {
           -    if shelf == .recommended { MobileFeedAuthorizationTip() }
           +    if shelf == .recommended {
           +      MobileFeedAuthorizationTip()
@@ -274,7 +298,13 @@ jobs:
           +        Text(note).piliFont(.footnote).foregroundStyle(.secondary)
           +      }
           +    }
-          @@ -978 +1061 @@ private struct VideoShelf: View, Equatable {
+          @@ -837,2 +927,3 @@ private struct VideoShelf: View, Equatable {
+          -      if retry { await model.retry(shelf) }
+          -      else { await model.load(shelf, reset: reset) }
+          +      if retry { await model.retry(shelf, onRefreshed: refreshFeedback) }
+          +      else if reset { await model.load(shelf, reset: true, onRefreshed: refreshFeedback) }
+          +      else { await model.load(shelf, reset: false) }
+          @@ -978 +1069 @@ private struct VideoShelf: View, Equatable {
           -    let columns = Double(max(1, InterfacePresentation.columns(
           +    let columns = Double(max(1, chosenColumns ?? InterfacePresentation.columns(
           diff --git a/Sources/PiliNative/Library/NativePullRefresh.swift b/Sources/PiliNative/Library/NativePullRefresh.swift
@@ -297,6 +327,17 @@ jobs:
           +  }
           @@ -22,0 +35 @@ struct NativePullRefresh: ViewModifier {
           +      .onRecommendationReselect(repeatAction)
+          diff --git a/Sources/PiliNative/Playback/ReplyPanels.swift b/Sources/PiliNative/Playback/ReplyPanels.swift
+          index 140ca88..21fa20e 100644
+          --- a/Sources/PiliNative/Playback/ReplyPanels.swift
+          +++ b/Sources/PiliNative/Playback/ReplyPanels.swift
+          @@ -64,0 +65,2 @@ struct ReplyPanelStack: View {
+          +        .allowsHitTesting(items.last?.id == item.id)
+          +        .accessibilityHidden(items.last?.id != item.id)
+          @@ -73 +75,2 @@ struct ReplyPanelStack: View {
+          -    items.removeAll { $0.id == id }
+          +    guard items.last?.id == id else { return }
+          +    items.removeLast()
           diff --git a/Sources/PiliNative/Settings/EdgeSwipePriority.swift b/Sources/PiliNative/Settings/EdgeSwipePriority.swift
           index a11d60f..002e66e 100644
           --- a/Sources/PiliNative/Settings/EdgeSwipePriority.swift
@@ -392,22 +433,52 @@ jobs:
           +}
           +
           diff --git a/Sources/PiliNative/Settings/MainNavShell.swift b/Sources/PiliNative/Settings/MainNavShell.swift
-          index eda8d7e..d32078d 100644
+          index eda8d7e..49f7f20 100644
           --- a/Sources/PiliNative/Settings/MainNavShell.swift
           +++ b/Sources/PiliNative/Settings/MainNavShell.swift
-          @@ -68,0 +69,4 @@ struct HomeChannelTopAction: Equatable {
-          +  @ObservationIgnored var recommendation: (id: UUID, refresh: @MainActor () -> Void)?
+          @@ -9,0 +10 @@ private struct SystemSearchTabKey: EnvironmentKey { static let defaultValue = fa
+          +private struct CompactHomeBarKey: EnvironmentKey { static let defaultValue = false }
+          @@ -10,0 +12,4 @@ extension EnvironmentValues {
+          +  var compactHomeBar: Bool {
+          +    get { self[CompactHomeBarKey.self] }
+          +    set { self[CompactHomeBarKey.self] = newValue }
+          +  }
+          @@ -65 +70 @@ struct HomeChannelTopAction: Equatable {
+          -  @ObservationIgnored var active = MainTab.home
+          +  var active = MainTab.home
+          @@ -68,0 +74,7 @@ struct HomeChannelTopAction: Equatable {
+          +  var recommendation: (id: UUID, refresh: @MainActor () -> Void)?
+          +  @ObservationIgnored var compactEnabled = false
+          +  @ObservationIgnored private var barMotion = RecommendationBarMotion()
+          +  private(set) var compactHome = false
           +  var onRecommendations: Bool {
           +    active == .home && visible[.home] == true && recommendation != nil
           +  }
-          @@ -118,0 +123,6 @@ struct HomeChannelTopAction: Equatable {
+          @@ -83 +95,8 @@ struct HomeChannelTopAction: Equatable {
+          -  func reset() { if fraction != 1 { fraction = 1 } }
+          +  func expandHome() {
+          +    barMotion.end()
+          +    if compactHome { compactHome = false }
+          +  }
+          +  func reset() {
+          +    expandHome()
+          +    if fraction != 1 { fraction = 1 }
+          +  }
+          @@ -89,0 +109,4 @@ struct HomeChannelTopAction: Equatable {
+          +    if compactEnabled, t == .home, onRecommendations {
+          +      let next = barMotion.move(delta: Double(delta), atTop: top, compact: compactHome)
+          +      if next != compactHome { compactHome = next }
+          +    }
+          @@ -107,0 +131 @@ struct HomeChannelTopAction: Equatable {
+          +    if t == .home { barMotion.end() }
+          @@ -118,0 +143,6 @@ struct HomeChannelTopAction: Equatable {
           +    if allowRefresh, onRecommendations, let recommendation {
           +      guard reselect.shouldRefresh(.home, atTop: true, now: ProcessInfo.processInfo.systemUptime) else { return }
           +      reset()
           +      recommendation.refresh()
           +      return
           +    }
-          @@ -136,0 +147,17 @@ struct HomeChannelTopAction: Equatable {
+          @@ -136,0 +167,80 @@ struct HomeChannelTopAction: Equatable {
           +/// A retained neighbouring page must never receive Home taps for the visible one.
           +private struct RecommendationReselect: ViewModifier {
           +  let refresh: (@MainActor () -> Void)?
@@ -425,25 +496,99 @@ jobs:
           +    else if chrome.recommendation?.id == id { chrome.recommendation = nil }
           +  }
           +}
-          @@ -154,0 +182,4 @@ extension View {
+          +/// These two controls are inserted together. The expanded bar stays the system TabView,
+          +/// including its tab order, badges, and repeat-Home action.
+          +@available(iOS 26, *)
+          +private struct CompactRecommendationControls: View {
+          +  let chrome: NavigationChrome
+          +  let compact: Bool
+          +  @Namespace private var glass
+          +  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+          +  var body: some View {
+          +    GlassEffectContainer(spacing: 12) {
+          +      HStack(spacing: 0) {
+          +        if compact {
+          +          control(MainTab.home.icon + ".fill", label: "展开首页栏") {
+          +            chrome.expandHome()
+          +          }
+          +          Spacer(minLength: 0)
+          +          control("arrow.clockwise", label: "刷新推荐") {
+          +            guard chrome.compactHome, chrome.onRecommendations else { return }
+          +            chrome.top()
+          +          }
+          +        }
+          +      }
+          +      .frame(maxWidth: .infinity).frame(height: 56)
+          +    }
+          +    .padding(.horizontal, 20).padding(.bottom, 10)
+          +    .allowsHitTesting(compact)
+          +    .accessibilityHidden(!compact)
+          +    // Animate only the insertion. On expansion neither control lingers over the tabs.
+          +    .animation(compact && !reduceMotion ? .spring(duration: 0.38, bounce: 0.22) : nil, value: compact)
+          +  }
+          +  private func control(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+          +    Button(action: action) {
+          +      Image(systemName: symbol).font(.system(size: 23, weight: .semibold))
+          +        .foregroundStyle(.tint)
+          +        .frame(width: 56, height: 56).contentShape(Circle())
+          +    }
+          +    .buttonStyle(.plain)
+          +    .accessibilityLabel(Text(label))
+          +    .piliGlass(in: Circle(), interactive: true)
+          +    .glassEffectID(symbol, in: glass)
+          +    .glassEffectTransition(.materialize)
+          +    .transition(.asymmetric(insertion: .scale(scale: 0.62, anchor: .bottom), removal: .identity))
+          +  }
+          +}
+          +
+          +private struct RecommendationBar: ViewModifier {
+          +  let chrome: NavigationChrome
+          +  let minimize: Bool
+          +  let atHome: Bool
+          +  func body(content: Content) -> some View {
+          +    let paired = minimize && atHome && NativeGlass.available
+          +      && UIDevice.current.userInterfaceIdiom == .phone && chrome.onRecommendations
+          +    let compact = paired && chrome.compactHome
+          +    content
+          +      .piliTabBarMinimize(onScrollDown: minimize && !paired)
+          +      .environment(\.compactHomeBar, compact)
+          +      .onChange(of: paired, initial: true) { _, enabled in
+          +        chrome.compactEnabled = enabled
+          +        if !enabled { chrome.expandHome() }
+          +      }
+          +  }
+          +}
+          +
+          @@ -140,0 +251 @@ private struct TabRootMarker: ViewModifier {
+          +  @Environment(\.compactHomeBar) private var compact
+          @@ -149,0 +261,4 @@ private struct TabRootMarker: ViewModifier {
+          +    }.overlay(alignment: .bottom) {
+          +      if #available(iOS 26, *), tab == .home, owner == tab, let chrome {
+          +        CompactRecommendationControls(chrome: chrome, compact: compact)
+          +      }
+          @@ -154,0 +270,4 @@ extension View {
           +  @ViewBuilder func onRecommendationReselect(_ refresh: (@MainActor () -> Void)?) -> some View {
           +    if let refresh { modifier(RecommendationReselect(refresh: refresh)) }
           +    else { self }
           +  }
-          @@ -233,0 +265 @@ struct MainNavShell: View {
+          @@ -233,0 +353 @@ struct MainNavShell: View {
           +  @State private var beforeMine: MainTab?
-          @@ -240,0 +273 @@ struct MainNavShell: View {
+          @@ -239 +359,2 @@ struct MainNavShell: View {
+          -    .piliTabBarMinimize(onScrollDown: layout.collapseBottom && !voiceOver)
+          +    .modifier(RecommendationBar(chrome: chrome, minimize: layout.collapseBottom && !voiceOver,
+          +      atHome: active == .home && incoming[.home] == nil))
+          @@ -240,0 +362 @@ struct MainNavShell: View {
           +    .environment(\.leaveMine, { self.leaveProfile() })
-          @@ -246 +279,2 @@ struct MainNavShell: View {
+          @@ -246 +368,2 @@ struct MainNavShell: View {
           -    .onChange(of: active, initial: true) { _, value in
           +    .onChange(of: active, initial: true) { previous, value in
           +      if value == .mine && previous != .mine { beforeMine = previous }
-          @@ -274,0 +309 @@ struct MainNavShell: View {
+          @@ -274,0 +398 @@ struct MainNavShell: View {
           +        .environment(\.leaveMine, nil)
-          @@ -323 +358 @@ struct MainNavShell: View {
+          @@ -323 +447 @@ struct MainNavShell: View {
           -        NativeTabReselect(tab: tab) { selected in
           +        NativeTabReselect(tab: tab, consumeHome: { chrome.onRecommendations }) { selected in
-          @@ -327,0 +363,7 @@ struct MainNavShell: View {
+          @@ -327,0 +452,7 @@ struct MainNavShell: View {
           +  private func leaveProfile() {
           +    guard active == .mine, chrome.visible[.mine] == true else { return }
           +    let previous = beforeMine.flatMap { layout.tabs.contains($0) ? $0 : nil }
@@ -498,11 +643,35 @@ jobs:
           +      } header: {
           +        Text("首页推荐模式")
           +      }.settingAnchor("NavigationLayoutPanel/首页推荐模式")
+          diff --git a/Sources/PiliNative/Settings/NavigationMotion.swift b/Sources/PiliNative/Settings/NavigationMotion.swift
+          index f8b6433..53586b3 100644
+          --- a/Sources/PiliNative/Settings/NavigationMotion.swift
+          +++ b/Sources/PiliNative/Settings/NavigationMotion.swift
+          @@ -16,0 +17 @@ struct PiliNavigationStack<Content: View>: View {
+          +  @Environment(\.compactHomeBar) private var compactHomeBar
+          @@ -30 +31 @@ struct PiliNavigationStack<Content: View>: View {
+          -    }.toolbar(tabBarHidden || incoming?.wrappedValue != nil ? .hidden : .visible, for: .tabBar)
+          +    }.toolbar(tabBarHidden || compactHomeBar || incoming?.wrappedValue != nil ? .hidden : .visible, for: .tabBar)
           diff --git a/Sources/PiliNative/Settings/NavigationRules.swift b/Sources/PiliNative/Settings/NavigationRules.swift
-          index 696225f..532bdf4 100644
+          index 696225f..d48914c 100644
           --- a/Sources/PiliNative/Settings/NavigationRules.swift
           +++ b/Sources/PiliNative/Settings/NavigationRules.swift
-          @@ -73,0 +74,10 @@ enum HomeChannel: String, Codable, CaseIterable, Identifiable {
+          @@ -12,0 +13,14 @@ enum NavigationHideMode: Int, Codable, CaseIterable, Identifiable {
+          +/// Use the vertical drag itself so changing the bottom inset cannot retrigger the bar.
+          +struct RecommendationBarMotion {
+          +  private var travel = 0.0
+          +  mutating func move(delta: Double, atTop: Bool, compact: Bool) -> Bool {
+          +    if atTop { travel = 0; return false }
+          +    guard delta.isFinite, delta != 0 else { return compact }
+          +    if (delta > 0) != (travel > 0) { travel = 0 }
+          +    travel += delta
+          +    if compact && travel <= -14 { travel = 0; return false }
+          +    if !compact && travel >= 28 { travel = 0; return true }
+          +    return compact
+          +  }
+          +  mutating func end() { travel = 0 }
+          +}
+          @@ -73,0 +88,10 @@ enum HomeChannel: String, Codable, CaseIterable, Identifiable {
           +enum HomeRecommendationMode: String, Codable, CaseIterable {
           +  case single, double
           +  var title: String {
@@ -513,12 +682,12 @@ jobs:
           +  }
           +}
           +
-          @@ -74,0 +85 @@ struct NavigationLayout: Codable, Equatable {
+          @@ -74,0 +99 @@ struct NavigationLayout: Codable, Equatable {
           +  var recommendationMode: HomeRecommendationMode = .single
-          @@ -86 +97 @@ struct NavigationLayout: Codable, Equatable {
+          @@ -86 +111 @@ struct NavigationLayout: Codable, Equatable {
           -    case tabs, channels, launch, sidebar, iconOnly, tabletNav, floating, spaciousBar, collapseTop,
           +    case recommendationMode, tabs, channels, launch, sidebar, iconOnly, tabletNav, floating, spaciousBar, collapseTop,
-          @@ -91,0 +103,2 @@ struct NavigationLayout: Codable, Equatable {
+          @@ -91,0 +117,2 @@ struct NavigationLayout: Codable, Equatable {
           +    // Keep the rest of a saved layout when migrating an obsolete recommendation mode.
           +    recommendationMode = (try? c.decode(HomeRecommendationMode.self, forKey: .recommendationMode)) ?? .single
           diff --git a/Sources/PiliNative/Settings/RecommendationSettings.swift b/Sources/PiliNative/Settings/RecommendationSettings.swift
@@ -590,9 +759,12 @@ jobs:
           @@ -193 +207,0 @@ struct CreatorLink: View {
           -    }.piliTapFeedback()
           diff --git a/Sources/PiliNative/Social/Discussion.swift b/Sources/PiliNative/Social/Discussion.swift
-          index 509c2ad..c543f99 100644
+          index 509c2ad..b8de7f1 100644
           --- a/Sources/PiliNative/Social/Discussion.swift
           +++ b/Sources/PiliNative/Social/Discussion.swift
+          @@ -573 +573 @@ struct Discussion: View {
+          -      ReplyEdgeDismiss(standalone: embeddedTitle == nil)
+          +      ReplyEdgeDismiss(standalone: embeddedTitle == nil, fullWidth: true)
           @@ -1101,2 +1101 @@ struct Discussion: View {
           -    return (name + up + Text(": ") + Text(child.content.message).foregroundStyle(.primary.opacity(0.85)) + pictures)
           -      .font(.subheadline).lineSpacing(2).lineLimit(2).multilineTextAlignment(.leading)
@@ -645,6 +817,40 @@ jobs:
           +            dx > abs(value.translation.height) * 1.5 else { return }
           +          backToFeed()
           +        }, including: backToFeed != nil && !shown ? .all : .subviews)
+          diff --git a/Sources/PiliNative/Social/ReplyEdgeDismiss.swift b/Sources/PiliNative/Social/ReplyEdgeDismiss.swift
+          index 65f7870..d2113c5 100644
+          --- a/Sources/PiliNative/Social/ReplyEdgeDismiss.swift
+          +++ b/Sources/PiliNative/Social/ReplyEdgeDismiss.swift
+          @@ -5,0 +6 @@ struct ReplyEdgeDismiss: ViewModifier {
+          +  var fullWidth = false
+          @@ -10,2 +11,9 @@ struct ReplyEdgeDismiss: ViewModifier {
+          -      content.background(
+          -        EdgeNavigation(enabled: enabled, back: { dismiss() }).allowsHitTesting(false))
+          +      content.background {
+          +        // A pushed thread uses the same interactive transition as the dynamic it came from.
+          +        // Embedded comments belong to their containing page or the player's panel stack.
+          +        if enabled && fullWidth {
+          +          LeadingEdgeNavigation(fullWidth: true).frame(width: 0, height: 0)
+          +        }
+          +        EdgeNavigation(enabled: enabled, fullWidth: fullWidth, back: { dismiss() })
+          +          .allowsHitTesting(false)
+          +      }
+          @@ -18,0 +27 @@ private struct EdgeNavigation: UIViewControllerRepresentable {
+          +  var fullWidth = false
+          @@ -24,0 +34 @@ private struct EdgeNavigation: UIViewControllerRepresentable {
+          +    vc.fullWidth = fullWidth
+          @@ -30 +40 @@ private struct EdgeNavigation: UIViewControllerRepresentable {
+          -    var enabled = true, customBack = false, back: (() -> Void)?
+          +    var enabled = true, fullWidth = false, customBack = false, back: (() -> Void)?
+          @@ -72,0 +83,2 @@ private struct EdgeNavigation: UIViewControllerRepresentable {
+          +      // Never compete for the leading edge on a push. A modal root keeps both dismiss edges.
+          +      let leadingTaken = nav.viewControllers.count > 1 && (fullWidth || native?.isEnabled == true)
+          @@ -74 +86 @@ private struct EdgeNavigation: UIViewControllerRepresentable {
+          -        g.isEnabled = enabled && (native?.isEnabled != true || g.edges != nativeEdge)
+          +        g.isEnabled = enabled && (!leadingTaken || g.edges != nativeEdge)
+          @@ -86,0 +99,2 @@ private struct EdgeNavigation: UIViewControllerRepresentable {
+          +        let nav = navigationController, nav.topViewController?.viewIfLoaded === v,
+          +        nav.transitionCoordinator == nil, nav.presentedViewController == nil,
           diff --git a/Sources/PiliNative/Social/ReplyRichText.swift b/Sources/PiliNative/Social/ReplyRichText.swift
           index 5773d46..20bceb6 100644
           --- a/Sources/PiliNative/Social/ReplyRichText.swift
@@ -703,7 +909,7 @@ jobs:
           change('Timing/PresentationSession', [(34,35,'#available','    inactiveSession = AVAudioSession.interruptionNotification')])
           change('Library/WindowCanvas', [(47,57,'#available','')])
           change('Playback/PlaybackPanels', [(538,538,'#available','    content')])
-          change('Library/Feed', [(296,301,'#available','          return FeedHeaderInsets(width: proxy.size.width)'),(326,326,'.background {','      .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())')])
+          change('Library/Feed', [(298,303,'#available','          return FeedHeaderInsets(width: proxy.size.width)'),(328,328,'.background {','      .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())')])
           # Reduce type inference work for the Swift 6.2 compiler.
           change('Library/HistoryLibrary', [(196,203,'ChipBar(','''    let kinds: [String] = ["all"] + tabs.map { $0.type }
               let binding = Binding<String>(get: { category }, set: { next in
